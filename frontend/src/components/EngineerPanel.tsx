@@ -21,6 +21,8 @@ const EXAMPLES = [
   "How have safety-car pit stops compared historically?",
 ];
 
+const ENGINEER_NAME = "Apex";
+
 export function EngineerPanel({ t }: { t: number }) {
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -83,15 +85,22 @@ export function EngineerPanel({ t }: { t: number }) {
       </div>
       {!readiness?.enabled && (
         <p className="rounded border border-amber-800 bg-amber-950/50 p-2 text-xs text-amber-200" data-testid="engineer-unavailable">
-          Add <code>OPENAI_API_KEY</code> to <code>backend/.env</code> and restart the backend to ask the AI race engineer.
+          Add <code>OPENAI_API_KEY</code> to <code>backend/.env</code> and restart the backend to chat with {ENGINEER_NAME}.
         </p>
       )}
+      <article className="rounded-lg border border-red-950/80 bg-[linear-gradient(110deg,rgba(52,12,12,0.42),rgba(12,10,10,0.9))] p-3" data-testid="engineer-welcome">
+        <header className="mb-1 flex items-center justify-between text-[10px] uppercase tracking-wide text-red-300">
+          <span>{ENGINEER_NAME} · Race engineer</span>
+          <time>{formatRaceTime(t)}</time>
+        </header>
+        <p className="text-sm leading-5 text-zinc-200">I’m {ENGINEER_NAME}, your race engineer. I’m following this replay live. Ask me about the car, pit timing, rivals, or race history.</p>
+      </article>
       {messages.length > 0 && (
         <div className="max-h-96 space-y-3 overflow-y-auto" aria-live="polite" data-testid="engineer-messages">
           {messages.map((item, index) => (
             <article key={`${index}-${item.t}`} className={`rounded p-2 ${item.role === "user" ? "ml-8 bg-zinc-800" : "mr-4 bg-zinc-950/70"}`}>
               <header className="mb-1 flex justify-between text-[10px] uppercase tracking-wide text-zinc-500">
-                <span>{item.role === "user" ? "You" : "Race engineer"}</span>
+                <span>{item.role === "user" ? "You" : ENGINEER_NAME}</span>
                 <time>{formatRaceTime(item.t)}</time>
               </header>
               <p className="whitespace-pre-wrap text-sm text-zinc-200">{item.content}</p>
@@ -120,16 +129,17 @@ export function EngineerPanel({ t }: { t: number }) {
         </div>
       )}
       {error && <p className="text-xs text-red-300" role="alert">{error}</p>}
-      {messages.length === 0 && readiness?.enabled && (
+      <div className="rounded-lg border border-[#302020] bg-[#0d0b0b] p-2.5" aria-label="Suggested questions">
+        <p className="mb-2 text-[9px] font-semibold uppercase tracking-[0.17em] text-zinc-500">Try asking</p>
         <div className="flex flex-wrap gap-2">
-          {EXAMPLES.map((example) => <button key={example} type="button" className="rounded border border-zinc-700 px-2 py-1 text-[11px] text-zinc-300 hover:bg-zinc-800" onClick={() => setInput(example)}>{example}</button>)}
+          {EXAMPLES.map((example) => <button key={example} type="button" className="rounded-full border border-[#493030] bg-[#171111] px-3 py-1.5 text-left text-[11px] text-zinc-300 transition hover:border-red-800 hover:bg-red-950/50 hover:text-white" onClick={() => setInput(example)}>{example}</button>)}
         </div>
-      )}
+      </div>
       <form className="flex gap-2" onSubmit={ask}>
         <input
-          aria-label="Ask the AI race engineer"
+          aria-label={`Ask ${ENGINEER_NAME}`}
           className="min-w-0 flex-1 rounded border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm placeholder:text-zinc-600 disabled:opacity-50"
-          placeholder="Ask about car health, strategy, or race history…"
+          placeholder={`Ask ${ENGINEER_NAME} about car health, strategy, or race history…`}
           value={input}
           maxLength={2000}
           onChange={(event) => setInput(event.target.value)}

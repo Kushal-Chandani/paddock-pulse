@@ -40,7 +40,7 @@ const SECTIONS = [
   { id: "vehicle", label: "Vehicle health", detail: "Predictive maintenance and sensors" },
   { id: "strategy", label: "Race strategy", detail: "Pit windows and decisions" },
   { id: "telemetry", label: "Telemetry", detail: "Live traces and lap analysis" },
-  { id: "engineer", label: "AI engineer", detail: "Ask questions about this replay" },
+  { id: "engineer", label: "Apex", detail: "Race questions and replay analysis" },
 ] as const;
 type DashboardSection = (typeof SECTIONS)[number]["id"];
 
@@ -303,15 +303,14 @@ export function Dashboard() {
           </Panel>
           </div>}
           {activeSection === "engineer" && <div className="grid gap-3 xl:grid-cols-[1.4fr_0.6fr]">
-          <Panel title={`AI race engineer - #${focusCar}`}>
+          <Panel title={`Apex · race engineer #${focusCar}`}>
             <EngineerPanel key={status.session_id} t={status.t} />
           </Panel>
           <aside className="rounded-xl border border-[#382323] bg-[#110d0d] p-5">
             <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-red-400">Race room notes</p>
-            <h3 className="mt-2 text-lg font-semibold">Ask with the live context.</h3>
-            <p className="mt-2 text-xs leading-5 text-zinc-400">The engineer uses the replay timestamp and read-only race tools to explain health, strategy, and historical evidence.</p>
-            <ul className="mt-5 space-y-3 border-t border-[#382323] pt-4 text-xs text-zinc-300"><li>“Should we pit now? Explain the risks.”</li><li>“What changed in the last stint?”</li><li>“How does this compare to a safety car?”</li></ul>
-            <p className="mt-5 rounded-lg border border-[#382323] bg-black/30 p-3 text-[10px] leading-4 text-zinc-500">Advice is grounded in the replay. The engineer cannot alter the simulation or approve a call.</p>
+            <h3 className="mt-2 text-lg font-semibold">Your race engineer, on the pit wall.</h3>
+            <p className="mt-2 text-xs leading-5 text-zinc-400">Apex follows the current replay time and uses read-only race data to explain car health, strategy, and historical evidence.</p>
+            <p className="mt-5 rounded-lg border border-[#382323] bg-black/30 p-3 text-[10px] leading-4 text-zinc-500">Apex offers analysis and recommendations. It cannot alter the simulation or approve a call.</p>
           </aside>
           </div>}
 
