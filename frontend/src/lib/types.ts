@@ -452,8 +452,16 @@ export interface EngineerSource {
 
 export interface EngineerReply {
   answer: string;
+  feedback_id: string;
   sources: EngineerSource[];
   tools_used: string[];
   as_of_seconds: number;
   model: string;
+}
+
+export interface EngineerFeedbackSummary {
+  total: number;
+  helpful: number;
+  unhelpful: number;
+  helpfulness_rate: number | null;
 }

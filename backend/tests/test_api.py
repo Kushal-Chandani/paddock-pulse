@@ -280,6 +280,7 @@ def test_engineer_endpoint_passes_message_snapshot_and_short_history(client, mon
         seen.update(t=t, message=message, history=history, has_session=session is not None)
         return {
             "answer": "Car #6 is running.",
+            "feedback_id": "feedback-1",
             "sources": [],
             "tools_used": [],
             "as_of_seconds": t,
@@ -302,6 +303,25 @@ def test_engineer_endpoint_passes_message_snapshot_and_short_history(client, mon
         "history": [{"role": "user", "content": "Hi"}],
         "has_session": True,
     }
+    assert client.get("/api/session/engineer/feedback").json() == {
+        "total": 0,
+        "helpful": 0,
+        "unhelpful": 0,
+        "helpfulness_rate": None,
+    }
+    rated = client.post(
+        "/api/session/engineer/feedback",
+        json={"feedback_id": "feedback-1", "rating": "helpful"},
+    )
+    assert rated.status_code == 200 and rated.json() == {"recorded": True, "rating": "helpful"}
+    assert client.get("/api/session/engineer/feedback").json()["helpful"] == 1
+    assert (
+        client.post(
+            "/api/session/engineer/feedback",
+            json={"feedback_id": "feedback-1", "rating": "helpful"},
+        ).status_code
+        == 409
+    )
     assert (
         client.post(
             "/api/session/engineer",

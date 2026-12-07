@@ -3,6 +3,7 @@ import type {
   DecisionLogEntry,
   AgentReadiness,
   EngineerReply,
+  EngineerFeedbackSummary,
   ChannelSpec,
   HealthAssessment,
   LapSummary,
@@ -79,6 +80,9 @@ export const api = {
   agentStatus: () => request<AgentReadiness>("/api/agent/status"),
   askEngineer: (body: { message: string; t: number; history: { role: "user" | "model"; content: string }[] }) =>
     request<EngineerReply>("/api/session/engineer", { method: "POST", body: JSON.stringify(body) }),
+  rateEngineerAnswer: (body: { feedback_id: string; rating: "helpful" | "unhelpful" }) =>
+    request<{ recorded: boolean; rating: "helpful" | "unhelpful" }>("/api/session/engineer/feedback", { method: "POST", body: JSON.stringify(body) }),
+  engineerFeedbackSummary: () => request<EngineerFeedbackSummary>("/api/session/engineer/feedback"),
   control: (action: "play" | "pause" | "seek" | "speed", value?: number) =>
     request<SessionStatus>("/api/session/control", {
       method: "POST",

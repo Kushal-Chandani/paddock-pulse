@@ -7,6 +7,7 @@ import pytest
 
 from app.agent import history
 from app.agent.engineer import EngineerError, answer_question
+from app.agent.evaluate import score_case
 from app.config import Settings
 
 
@@ -69,6 +70,21 @@ def test_history_ranks_matching_past_race_documents(monkeypatch, tmp_path):
     )
     result = history.retrieve_history("safety car pit stop #6", tmp_path)
     assert result["results"][0]["id"] == "2023-pit-6"
+
+
+def test_agent_evaluation_scores_tool_grounding_citations_and_snapshot_time():
+    case = {"id": "live", "expected_tools": ["get_race_state"]}
+    result = {
+        "answer": "Car #6 is P2 [live:race_state]",
+        "sources": [{"id": "live:race_state"}],
+        "tools_used": ["get_race_state"],
+        "as_of_seconds": 120,
+        "requested_time": 120,
+    }
+    scored = score_case(case, result)
+    assert scored["passed"]
+    result["as_of_seconds"] = 121
+    assert not score_case(case, result)["checks"]["time_matched"]
 
 
 def test_openai_tool_loop_returns_cited_answer_and_keeps_key_in_header_only(tmp_path):

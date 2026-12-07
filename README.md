@@ -87,7 +87,7 @@ npm run build
 | 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ✅ done |
 | 5 | Combined decision engine (technical and strategy in one cost model, human approval) | ✅ done |
 | 6 | AI race engineer agent (**OpenAI GPT-6 Luna** + tools + retrieval over race history) | ✅ done |
-| 7 | Learning loop, evaluation, demo polish | |
+| 7 | Learning loop, evaluation, demo polish | ✅ done |
 
 ### Phase 1: what to check
 
@@ -219,6 +219,29 @@ cd backend
 uv run pytest tests/test_agent.py tests/test_api.py
 ```
 
+### Phase 7: feedback, evaluation, and demos
+
+Rate each race engineer answer as **Helpful** or **Not useful**. Ratings, the question and answer, replay time, scenario, model, tools, and optional comment are appended to the local ignored file `backend/data/agent-feedback.jsonl`; they are not sent back to OpenAI or used to change the model automatically. Review the aggregate and low-rated examples with:
+
+```bash
+cd backend
+uv run python -m app.agent.review_feedback
+```
+
+Run the live-agent evaluation against the configured OpenAI model and downloaded replay data:
+
+```bash
+uv run python -m app.agent.evaluate                  # four grounded tool-use cases at 06:30
+uv run python -m app.agent.evaluate --limit 1         # quick one-case smoke check
+uv run python -m app.agent.evaluate --time 24000      # evaluate at 06:40 replay time
+```
+
+The JSON report checks that each case invokes the expected read-only tool, cites returned evidence, answers, and uses the requested replay snapshot. Each run makes one OpenAI request per case. The dashboard also offers guided presets for the cooling-risk, FCY strategy, and clean-race demos, with a suggested replay speed and checkpoints.
+
+```bash
+uv run pytest tests/test_feedback.py tests/test_agent.py tests/test_api.py
+```
+
 ### Scenarios (`backend/app/scenarios/*.json`)
 
 | id | What happens |
@@ -257,5 +280,6 @@ uv run pytest tests/test_agent.py tests/test_api.py
 | POST | `/api/session/decisions` | approve or reject the displayed proposal using its decision key |
 | GET | `/api/agent/status` | OpenAI configuration readiness and model name (never the key) |
 | POST | `/api/session/engineer` | ask OpenAI about the active race; uses read-only live and history tools |
+| GET / POST | `/api/session/engineer/feedback` | aggregate local ratings / record one answer rating |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |

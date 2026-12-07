@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 
 from app.agent.engineer import EngineerError, answer_question
 from app.agent.engineer import status as agent_status
+from app.agent.feedback import AgentFeedbackStore
 from app.config import get_settings
 from app.data.catalog import DATASETS
 from app.decision.costs import FAULT_COSTS, assumptions_text
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI):
     app.state.settings = settings
     app.state.scenarios = load_scenarios(settings.scenarios_dir)
     app.state.sessions = SessionManager()
+    app.state.agent_feedback = AgentFeedbackStore(settings.data_dir / "agent-feedback.jsonl")
     yield
 
 
@@ -73,6 +75,12 @@ class EngineerQuestionRequest(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     t: float | None = Field(default=None, ge=0)
     history: list[AgentTurn] = Field(default_factory=list, max_length=10)
+
+
+class EngineerFeedbackRequest(BaseModel):
+    feedback_id: str = Field(min_length=1, max_length=64)
+    rating: Literal["helpful", "unhelpful"]
+    comment: str | None = Field(default=None, max_length=500)
 
 
 class ControlRequest(BaseModel):
@@ -408,15 +416,47 @@ def ask_engineer(req: EngineerQuestionRequest) -> dict:
     if not settings.openai_api_key:
         raise HTTPException(503, "OpenAI is not configured. Set OPENAI_API_KEY in backend/.env.")
     try:
-        return answer_question(
+        result = answer_question(
             settings,
             s,
             _t(s, req.t),
             req.message,
             [turn.model_dump() for turn in req.history],
         )
+        app.state.agent_feedback.register(
+            result["feedback_id"],
+            {
+                "t": result["as_of_seconds"],
+                "scenario_id": s.sim.scenario.id,
+                "model": result["model"],
+                "tools_used": result["tools_used"],
+                "question": req.message,
+                "answer": result["answer"],
+            },
+        )
+        return result
     except EngineerError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+@app.get("/api/session/engineer/feedback")
+def engineer_feedback_summary() -> dict:
+    """Aggregate ratings collected locally for this backend installation."""
+    _session()
+    return app.state.agent_feedback.summary()
+
+
+@app.post("/api/session/engineer/feedback")
+def record_engineer_feedback(req: EngineerFeedbackRequest) -> dict:
+    """Record one human rating for a recently returned engineer answer."""
+    _session()
+    try:
+        entry = app.state.agent_feedback.record(req.feedback_id, req.rating, req.comment)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    return {"recorded": True, "rating": entry["rating"]}
 
 
 @app.get("/api/session/decisions")

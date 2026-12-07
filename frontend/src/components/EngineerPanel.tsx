@@ -9,6 +9,8 @@ type Message = {
   role: "user" | "model";
   content: string;
   t: number;
+  feedbackId?: string;
+  feedback?: "helpful" | "unhelpful";
   sources?: EngineerSource[];
   error?: boolean;
 };
@@ -52,12 +54,24 @@ export function EngineerPanel({ t }: { t: number }) {
         history: prior.map(({ role, content }) => ({ role, content })),
       });
       setMessages((items) => [...items, {
-        role: "model", content: result.answer, t: result.as_of_seconds, sources: result.sources,
+        role: "model", content: result.answer, t: result.as_of_seconds,
+        sources: result.sources, feedbackId: result.feedback_id,
       }]);
     } catch (reason) {
       setError((reason as Error).message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function rateAnswer(item: Message, rating: "helpful" | "unhelpful") {
+    if (!item.feedbackId || item.feedback) return;
+    try {
+      await api.rateEngineerAnswer({ feedback_id: item.feedbackId, rating });
+      setMessages((items) => items.map((message) => message.feedbackId === item.feedbackId
+        ? { ...message, feedback: rating } : message));
+    } catch (reason) {
+      setError((reason as Error).message);
     }
   }
 
@@ -86,6 +100,19 @@ export function EngineerPanel({ t }: { t: number }) {
                   <summary className="cursor-pointer">Sources ({item.sources.length})</summary>
                   <ul className="mt-1 list-disc pl-4">{item.sources.map((source) => <li key={source.id}>{source.label} <span className="font-mono">[{source.id}]</span></li>)}</ul>
                 </details>
+              )}
+              {item.role === "model" && item.feedbackId && (
+                <div className="mt-2 flex items-center gap-2 text-[10px] text-zinc-500" aria-label="Rate this answer">
+                  {item.feedback ? (
+                    <span role="status">Thanks for the feedback.</span>
+                  ) : (
+                    <>
+                      <span>Was this useful?</span>
+                      <button type="button" className="rounded border border-zinc-700 px-2 py-1 hover:bg-zinc-800" aria-label="Mark answer helpful" onClick={() => void rateAnswer(item, "helpful")}>Helpful</button>
+                      <button type="button" className="rounded border border-zinc-700 px-2 py-1 hover:bg-zinc-800" aria-label="Mark answer unhelpful" onClick={() => void rateAnswer(item, "unhelpful")}>Not useful</button>
+                    </>
+                  )}
+                </div>
               )}
             </article>
           ))}

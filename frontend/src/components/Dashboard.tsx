@@ -7,6 +7,7 @@ import { ChannelGrid } from "@/components/ChannelGrid";
 import { EventLog } from "@/components/EventLog";
 import { HealthPanel } from "@/components/HealthPanel";
 import { DecisionPanel } from "@/components/DecisionPanel";
+import { DemoGuide } from "@/components/DemoGuide";
 import { EngineerPanel } from "@/components/EngineerPanel";
 import { RaceOutlook, RivalTable, StrategyPanel } from "@/components/StrategyPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
@@ -189,8 +190,14 @@ export function Dashboard() {
       {combined.error && <div className="rounded border border-amber-700 bg-amber-950 p-2 text-sm" role="alert">{combined.error}</div>}
 
       {!status && !error && (
-        <Panel>
-          <p className="text-sm text-zinc-300">No session running. Pick a scenario and press <b>Start</b>.</p>
+        <Panel title="Guided demos">
+          <p className="mb-3 text-xs text-zinc-400">Choose a short walkthrough to start a replay with a useful speed and suggested checkpoints.</p>
+          <DemoGuide onStart={(scenarioId, demoSpeed) => {
+            setSelected(scenarioId);
+            setSpeed(demoSpeed);
+            void run(() => api.startSession({ scenario_id: scenarioId, speed: demoSpeed }));
+          }} />
+          <p className="mt-3 text-xs text-zinc-500">Or choose a scenario from the header and press <b>Start</b> for manual control.</p>
           {selectedScenario && <p className="mt-1 text-xs text-zinc-500">{selectedScenario.description}</p>}
         </Panel>
       )}

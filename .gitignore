@@ -228,3 +228,4 @@ __marimo__/
 backend/.env
 backend/data/raw/
 backend/data/processed/
+backend/data/agent-feedback.jsonl

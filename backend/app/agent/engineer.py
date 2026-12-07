@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import uuid
 
 import httpx
 
@@ -36,7 +37,9 @@ def _time_parameter() -> dict:
         "properties": {
             "as_of_seconds": {
                 "type": "number",
-                "description": "Optional. The server already uses the current replay time for this question.",
+                "description": (
+                    "Optional. The server already uses the current replay time for this question."
+                ),
             }
         },
         "required": [],
@@ -291,6 +294,7 @@ def answer_question(
                     raise EngineerError("OpenAI returned an empty answer. Try again.")
                 return {
                     "answer": answer[:MAX_REPLY_CHARS],
+                    "feedback_id": uuid.uuid4().hex,
                     "sources": list({s["id"]: s for s in sources}.values()),
                     "tools_used": list(dict.fromkeys(used_tools)),
                     "as_of_seconds": t,
