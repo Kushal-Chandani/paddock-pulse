@@ -200,3 +200,55 @@ def test_session_strategy_endpoint(client):
     assert client.get("/api/session/strategy", params={"t": 1e9}).status_code == 422
     client.delete("/api/session")
     assert client.get("/api/session/strategy").status_code == 404
+
+
+def test_decision_costs_endpoint(client):
+    c = client.get("/api/decision/costs").json()
+    cool = next(f for f in c["faults"] if f["fault"] == "cooling_leak")
+    assert cool["repair_s"] > 0 and cool["failure"] == "dnf"
+    assert any("estimates" in a for a in c["assumptions"])
+
+
+def test_session_decision_and_approval_flow(client):
+    start(client, "mini-cooling")
+    d = client.get("/api/session/decision", params={"t": 3100}).json()
+    assert d["action"] == "BOX_NOW" and d["repair"]["fault"] == "cooling_leak"
+    assert d["requires_approval"] and d["approval"] is None
+    assert d["strategy"]["action"] in ("STAY_OUT", "BOX_NOW", "BOX_EARLY")
+
+    # a verdict on a call the human was not shown (stale key) is refused, with the new call
+    r = client.post(
+        "/api/session/decisions", json={"key": "STAY_OUT|-|-", "verdict": "approved", "t": 3100}
+    )
+    assert r.status_code == 409 and r.json()["detail"]["decision"]["key"] == d["key"]
+
+    r = client.post(
+        "/api/session/decisions",
+        json={"key": d["key"], "verdict": "approved", "note": "box, box", "t": 3100},
+    )
+    assert r.status_code == 200, r.text
+    e = r.json()
+    assert e["verdict"] == "approved" and e["note"] == "box, box" and e["t"] == 3100
+
+    d2 = client.get("/api/session/decision", params={"t": 3100}).json()
+    assert d2["approval"]["id"] == e["id"]
+    log = client.get("/api/session/decisions", params={"t": 3100}).json()
+    assert [x["id"] for x in log] == [e["id"]]
+    # rewound to before the verdict: it is not shown
+    assert client.get("/api/session/decisions", params={"t": 3000}).json() == []
+
+    # a plain "stay out" changes nothing: there is nothing to approve
+    plain = client.get("/api/session/decision", params={"t": 1500}).json()
+    assert not plain["requires_approval"]
+    r = client.post(
+        "/api/session/decisions", json={"key": plain["key"], "verdict": "approved", "t": 1500}
+    )
+    assert r.status_code == 422
+    bad = client.post("/api/session/decisions", json={"key": d["key"], "verdict": "maybe"})
+    assert bad.status_code == 422
+
+    # a new session starts with an empty log
+    start(client, "mini-cooling")
+    assert client.get("/api/session/decisions", params={"t": 3100}).json() == []
+    client.delete("/api/session")
+    assert client.get("/api/session/decision").status_code == 404

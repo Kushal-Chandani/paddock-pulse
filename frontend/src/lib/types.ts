@@ -360,3 +360,82 @@ export interface StrategyAssessment {
   assumptions: string[];
   compute_ms: number;
 }
+
+// --------------------------------------------------------- Phase 5: combined decision
+export interface DecisionRepair {
+  kind: "repair" | "inspect" | "sensor_check";
+  fault: string | null;
+  component: string | null;
+  label: string;
+  extra_s: number;
+  at: string; // "this lap" | "lap 105" | "this stop"
+  lap: number | null;
+}
+
+export interface DecisionOption {
+  id: string; // "plan" | "box_k" | "no_repair"
+  label: string;
+  box_lap: number | null;
+  stop_t: number | null;
+  strategy_delta_s: number;
+  strategy_p10_s: number;
+  strategy_p90_s: number;
+  p_better: number | null;
+  repair_s: number;
+  p_fail_before_stop: number;
+  risk_s: number;
+  expected_s: number;
+}
+
+export interface TechnicalIssue {
+  kind: "none" | "watch" | "failure" | "failure_pending" | "sensor" | "unknown";
+  status: HealthStatus;
+  score?: number | null;
+  fault?: string;
+  component?: string | null;
+  failure_mode?: string | null;
+  probability?: number;
+  unknown_probability?: number;
+  predicted_failure_t?: number;
+  predicted_failure_low_t?: number;
+  predicted_failure_high_t?: number;
+}
+
+export interface DecisionLogEntry {
+  id: number;
+  t: number;
+  key: string;
+  verdict: "approved" | "rejected";
+  note: string | null;
+  action: StrategyAction;
+  box_lap: number | null;
+  repair: DecisionRepair | null;
+  headline: string;
+  driver: "technical" | "strategy";
+  agrees_with_strategy: boolean;
+  recorded_at_unix: number;
+}
+
+export interface CombinedDecision {
+  t: number;
+  as_of_t: number;
+  strategy_as_of_t: number | null;
+  key: string;
+  action: StrategyAction;
+  box_lap: number | null;
+  repair: DecisionRepair | null;
+  headline: string;
+  reasons: string[];
+  options: DecisionOption[];
+  chosen_option: string | null;
+  confidence: number | null;
+  driver: "technical" | "strategy";
+  agrees_with_strategy: boolean;
+  requires_approval: boolean;
+  technical: TechnicalIssue;
+  strategy: { action: StrategyAction; option_id: string | null; headline: string; confidence: number | null };
+  assumptions: string[];
+  advisory: string;
+  health_available: boolean;
+  approval: DecisionLogEntry | null;
+}

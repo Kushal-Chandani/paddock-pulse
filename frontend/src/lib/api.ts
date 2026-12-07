@@ -1,4 +1,6 @@
 import type {
+  CombinedDecision,
+  DecisionLogEntry,
   ChannelSpec,
   HealthAssessment,
   LapSummary,
@@ -68,6 +70,10 @@ export const api = {
   sessionHealth: (t: number, history = true) =>
     request<HealthAssessment>(`/api/session/health?t=${t}&history=${history}`),
   sessionStrategy: (t: number) => request<StrategyAssessment>(`/api/session/strategy?t=${t}`),
+  sessionDecision: (t: number) => request<CombinedDecision>(`/api/session/decision?t=${t}`),
+  decisionLog: (t: number) => request<DecisionLogEntry[]>(`/api/session/decisions?t=${t}`),
+  decideVerdict: (body: { key: string; verdict: "approved" | "rejected"; note?: string; t: number }) =>
+    request<DecisionLogEntry>("/api/session/decisions", { method: "POST", body: JSON.stringify(body) }),
   control: (action: "play" | "pause" | "seek" | "speed", value?: number) =>
     request<SessionStatus>("/api/session/control", {
       method: "POST",

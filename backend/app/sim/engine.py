@@ -11,6 +11,7 @@ import pandas as pd
 
 from app.data.alkamel import load_laps, load_results, load_weather, race_start_utc
 from app.data.catalog import Dataset, get_dataset
+from app.decision.engine import decide
 from app.pm.model import get_model
 from app.pm.monitor import HealthMonitor
 from app.sim.car_model import CarModel
@@ -260,6 +261,26 @@ class RaceSimulator:
     def strategy(self, t: float) -> dict:
         """Strategy assessment at t: race outlook, rival predictions, ranked pit options."""
         return jsonable(self.strategy_engine.assess(t))
+
+    # ---------------------------------------------------------- combined decision
+    def decision(self, t: float) -> dict:
+        """Combined call at t: health and strategy in one cost model (a proposal for approval).
+
+        Without the predictive-maintenance model the decision falls back to strategy only."""
+        try:
+            health = self.health_monitor.assess(t, history=False)
+        except FileNotFoundError:
+            health = None
+        strategy = self.strategy_engine.assess(t)
+        out = decide(
+            health,
+            strategy,
+            t,
+            scheduled_end_s=float(self.race.dataset.scheduled_s),
+            speed_factor=self.strategy_engine.priors.get("speed_factor"),
+        )
+        out["health_available"] = health is not None
+        return jsonable(out)
 
     def truth_at(self, t: float) -> list[dict]:
         """Hidden ground truth of injected faults (for evaluation / debug only)."""

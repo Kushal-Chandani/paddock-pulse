@@ -6,6 +6,7 @@ import { CarPanel } from "@/components/CarPanel";
 import { ChannelGrid } from "@/components/ChannelGrid";
 import { EventLog } from "@/components/EventLog";
 import { HealthPanel } from "@/components/HealthPanel";
+import { DecisionPanel } from "@/components/DecisionPanel";
 import { RaceOutlook, RivalTable, StrategyPanel } from "@/components/StrategyPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
 import { TimingTower } from "@/components/TimingTower";
@@ -21,6 +22,7 @@ import {
 import { AnomalyScoreChart, FailureForecastChart } from "@/components/charts/HealthCharts";
 import { OutlookChart } from "@/components/charts/StrategyCharts";
 import { useDashboardData } from "@/hooks/useDashboardData";
+import { useCombinedDecision } from "@/hooks/useCombinedDecision";
 import { useRaceStream } from "@/hooks/useRaceStream";
 import { useTelemetryHistory } from "@/hooks/useTelemetryHistory";
 import { api } from "@/lib/api";
@@ -45,6 +47,7 @@ export function Dashboard() {
   const stream = useRaceStream({ hz: 10, onMessage: history.ingest });
   const { status, info, frame, race, events } = stream;
   const { track, laps, lapTimes, weather, health, strategy } = useDashboardData(status, info);
+  const combined = useCombinedDecision(status);
 
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [specs, setSpecs] = useState<ChannelSpec[]>([]);
@@ -182,6 +185,7 @@ export function Dashboard() {
       </header>
 
       {error && <div className="rounded border border-red-600 bg-red-950 p-2 text-sm">{error}</div>}
+      {combined.error && <div className="rounded border border-amber-700 bg-amber-950 p-2 text-sm" role="alert">{combined.error}</div>}
 
       {!status && !error && (
         <Panel>
@@ -224,6 +228,10 @@ export function Dashboard() {
           </div>
 
           {/* ---------------------------------------------------- strategy */}
+          <Panel title={`Combined decision - #${focusCar}`}>
+            <DecisionPanel decision={combined.decision} busy={combined.busy} onVerdict={combined.submitVerdict} />
+          </Panel>
+
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
             <Panel title={`Strategy - #${focusCar} (${info.focus_car.class})`} className="lg:col-span-2 2xl:col-span-1">
               <StrategyPanel strategy={strategy} />

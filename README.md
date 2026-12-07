@@ -85,7 +85,7 @@ npm run build
 | 2 | Live dashboard (charts, timing tower, track map, weather) | ✅ done |
 | 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ✅ done |
 | 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ✅ done |
-| 5 | Combined decision engine (technical and strategy in one cost model, human approval) | ⏳ next |
+| 5 | Combined decision engine (technical and strategy in one cost model, human approval) | ✅ done |
 | 6 | AI race engineer agent (**Gemini** + tools + retrieval over race history) | |
 | 7 | Learning loop, evaluation, demo polish | |
 
@@ -190,8 +190,23 @@ In the UI (http://localhost:3000):
 2. At ~3:15: STAY OUT (green: a stop costs ~68 s, 4.9 laps of energy left).
 3. Jump to **3:25:45**, when the real FCY appears: **BOX THIS LAP**, "+29 s vs staying out, better in ~80% of futures", because a stop costs ~24 s under FCY instead of ~68 s.
 4. Jump to ~3:37 (after the stop): a full tank (11.2 laps) and STAY OUT.
-5. In **"Cooling leak meets a safety car"**, jump to 6:42 (real safety car): STAY OUT. #6 has just pitted, so stopping again would throw away most of a tank, and at Le Mans an SC stop costs ~60 s. The engine does not yet know about the cooling leak; combining the two is Phase 5.
+5. In **"Cooling leak meets a safety car"**, jump to 6:42 (real safety car): strategy alone may say STAY OUT because #6 has just pitted. The **Combined decision** panel now considers the cooling-leak prognosis and repair cost together with that strategy call.
 6. Open "Assumptions and data sources" under the options to see everything that was assumed.
+
+### Phase 5: what to check
+
+The combined decision engine is in `backend/app/decision/`. It combines the Phase 3 public health assessment with the Phase 4 pit options. For each stop it prices the strategy result, repair time, and probability-weighted failure cost. It also compares repairing at a stop with staying out to the finish. Without a confirmed failure risk, the strategy call remains in control. Unknown anomalies are inspected at a stop; suspected sensor faults do not trigger a technical pit call. The engine reads no hidden fault truth or future timing. Repair and failure costs are estimates and are exposed by `/api/decision/costs`.
+
+```bash
+cd backend
+uv run pytest tests/test_decision_unit.py tests/test_decision_engine.py
+uv run pytest tests/test_decision_realdata.py   # requires downloaded Le Mans data
+uv run python -m app.decision.evaluate --quick  # follow-the-calls back-test
+```
+
+Quick back-test on the real 2024 replay: the combined calls saved all 5 cars in failure scenarios (4 would also have been saved by classic threshold alarms), with 1 extra stop and 0 technical box calls in scenarios without a failure. The sensor-drift scenario produced no stop override.
+
+In the dashboard, start **"Cooling leak meets a safety car"** and inspect **Combined decision** as the race advances. Around 6:15 the engine should recommend repairing at the planned stop, with approval required. Around 7:03, if the car has not been repaired and the planned stop is too late, it should recommend boxing earlier. Review the option cost and failure risk, then approve or reject; the verdict is logged for that session and hidden when seeking to an earlier race time. Healthy and sensor-drift scenarios should follow strategy without an unnecessary technical stop.
 
 ### Scenarios (`backend/app/scenarios/*.json`)
 
@@ -225,5 +240,9 @@ In the UI (http://localhost:3000):
 | GET | `/api/pm/model` | what the model is: training race, signals, thresholds, learned fault patterns |
 | GET | `/api/session/strategy?t=` | strategy: pit loss now, SC/FCY and rain odds, rival pit predictions, Monte Carlo pit options, recommendation with reasons and assumptions |
 | GET | `/api/strategy/priors` | what the strategy engine learned from 2023 |
+| GET | `/api/decision/costs` | repair and failure cost assumptions used by Phase 5 |
+| GET | `/api/session/decision?t=` | combined technical and strategy call with ranked costs and current approval |
+| GET | `/api/session/decisions?t=` | approval/rejection history visible up to race time `t` |
+| POST | `/api/session/decisions` | approve or reject the displayed proposal using its decision key |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |

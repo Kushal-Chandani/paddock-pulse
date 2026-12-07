@@ -17,6 +17,8 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.data.catalog import DATASETS
+from app.decision.costs import FAULT_COSTS, assumptions_text
+from app.decision.log import StaleDecision
 from app.pm.model import get_model
 from app.sim.channels import CHANNELS_BY_NAME, channel_catalog
 from app.sim.engine import DatasetNotAvailable, RaceSimulator
@@ -51,6 +53,13 @@ class StartSessionRequest(BaseModel):
     speed: float = Field(default=10.0, gt=0, le=3600)
     start_at_s: float | None = Field(default=None, ge=0)
     autoplay: bool = True
+
+
+class VerdictRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    verdict: Literal["approved", "rejected"]
+    note: str | None = Field(default=None, max_length=500)
+    t: float | None = Field(default=None, ge=0)
 
 
 class ControlRequest(BaseModel):
@@ -335,6 +344,64 @@ def session_strategy(t: float | None = None) -> dict:
         return s.sim.strategy(_t(s, t))
     except FileNotFoundError as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/api/decision/costs")
+def decision_costs() -> dict:
+    """Repair times and failure costs used by the combined decision (for transparency)."""
+    return {
+        "faults": [
+            {
+                "fault": c.fault,
+                "repair": c.repair,
+                "repair_s": c.repair_s,
+                "failure": c.failure,
+                "failure_cost_s": c.cost_of_failure_s(),
+            }
+            for c in FAULT_COSTS.values()
+        ],
+        "assumptions": assumptions_text(),
+    }
+
+
+def _decision(s: SimulationSession, t: float) -> dict:
+    try:
+        d = s.sim.decision(t)
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    d["approval"] = s.decisions.latest_for(d["key"], until_t=t)
+    return d
+
+
+@app.get("/api/session/decision")
+def session_decision(t: float | None = None) -> dict:
+    """The combined call at t: car health and strategy in one cost model. A proposal - a human
+    approves or rejects it (POST /api/session/decisions). Uses only information known at t."""
+    s = _session()
+    return _decision(s, _t(s, t))
+
+
+@app.get("/api/session/decisions")
+def decision_log(t: float | None = None) -> list[dict]:
+    """Approvals and rejections so far (up to race time t)."""
+    s = _session()
+    return s.decisions.entries(until_t=_t(s, t))
+
+
+@app.post("/api/session/decisions")
+def decide_verdict(req: VerdictRequest) -> dict:
+    """Approve or reject the current call. `key` must match the call the human was shown;
+    if the call has changed since, 409 is returned with the new one."""
+    s = _session()
+    t = _t(s, req.t)
+    d = _decision(s, t)
+    try:
+        entry = s.decisions.record(d, req.key, req.verdict, req.note)
+    except StaleDecision as exc:
+        raise HTTPException(409, {"message": str(exc), "decision": d}) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return entry
 
 
 @app.get("/api/session/truth")

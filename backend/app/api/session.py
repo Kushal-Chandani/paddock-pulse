@@ -6,6 +6,7 @@ import itertools
 import threading
 from collections.abc import Callable
 
+from app.decision.log import DecisionLog
 from app.sim.clock import SimClock
 from app.sim.engine import RaceSimulator
 
@@ -55,6 +56,7 @@ class SimulationSession:
         kwargs = {"time_fn": time_fn} if time_fn else {}
         self.clock = SimClock(start=start, speed=speed, end=sim.duration, **kwargs)
         self.lock = threading.Lock()
+        self.decisions = DecisionLog()
 
     def status(self) -> dict:
         t = self.clock.now()
