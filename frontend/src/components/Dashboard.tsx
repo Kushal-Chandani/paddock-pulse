@@ -34,11 +34,19 @@ import { ACTION_STYLE } from "@/lib/strategy";
 import type { ChannelSpec, Scenario } from "@/lib/types";
 
 const SPEEDS = [1, 10, 30, 60, 120, 300, 600];
+const SECTIONS = [
+  { id: "overview", label: "Race overview", detail: "Track position and race control" },
+  { id: "vehicle", label: "Vehicle health", detail: "Predictive maintenance and sensors" },
+  { id: "strategy", label: "Race strategy", detail: "Pit windows and decisions" },
+  { id: "telemetry", label: "Telemetry", detail: "Live traces and lap analysis" },
+  { id: "engineer", label: "AI engineer", detail: "Ask questions about this replay" },
+] as const;
+type DashboardSection = (typeof SECTIONS)[number]["id"];
 
 function Panel({ title, children, className = "" }: { title?: string; children: React.ReactNode; className?: string }) {
   return (
-    <section className={`min-w-0 rounded border border-zinc-800 bg-zinc-900 p-3 ${className}`}>
-      {title && <h2 className="mb-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">{title}</h2>}
+    <section className={`min-w-0 rounded-xl border border-[#292323] bg-[#101010] p-4 shadow-[0_12px_40px_rgba(0,0,0,0.2)] ${className}`}>
+      {title && <h2 className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-zinc-400">{title}</h2>}
       {children}
     </section>
   );
@@ -55,6 +63,7 @@ export function Dashboard() {
   const [specs, setSpecs] = useState<ChannelSpec[]>([]);
   const [selected, setSelected] = useState("");
   const [speed, setSpeed] = useState(60);
+  const [activeSection, setActiveSection] = useState<DashboardSection>("overview");
   const [error, setError] = useState<string | null>(null);
   // undefined = follow the focus car's class
   const [towerSel, setTowerSel] = useState<string | null | undefined>(undefined);
@@ -88,11 +97,12 @@ export function Dashboard() {
   const selectedScenario = scenarios.find((s) => s.id === selected);
 
   return (
-    <div className="mx-auto w-full max-w-[1800px] space-y-3 p-3 text-zinc-100">
+    <div className="relative mx-auto min-h-screen w-full max-w-[1600px] space-y-5 overflow-hidden bg-[#080707] p-4 text-zinc-100 sm:p-6">
       {/* ---------------------------------------------------------- header */}
-      <header className="flex flex-wrap items-center gap-3">
+      <header className="rounded-2xl border border-[#332323] bg-[#0d0b0b] p-4 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-5">
+        <div className="flex flex-wrap items-center gap-3">
         <div className="mr-2">
-          <h1 className="text-lg font-bold leading-tight">Paddock Pulse</h1>
+          <h1 className="text-lg font-bold leading-tight tracking-wide">PADDOCK <span className="text-red-500">PULSE</span></h1>
           <p className="text-[11px] text-zinc-500">AI race engineer · live dashboard</p>
         </div>
         {status && (
@@ -138,7 +148,7 @@ export function Dashboard() {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <select
             aria-label="Scenario"
-            className="max-w-[260px] rounded bg-zinc-800 px-2 py-1 text-xs"
+            className="max-w-[260px] rounded-lg border border-[#332929] bg-[#171313] px-3 py-2 text-xs"
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             title={selectedScenario?.description}
@@ -150,14 +160,14 @@ export function Dashboard() {
             ))}
           </select>
           <button
-            className="rounded bg-sky-700 px-3 py-1 text-xs font-semibold hover:bg-sky-600 disabled:opacity-40"
+            className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold hover:bg-red-600 disabled:opacity-40"
             disabled={!selected}
             onClick={() => run(() => api.startSession({ scenario_id: selected, speed }))}
           >
-            Start
+            Start replay
           </button>
           <button
-            className="rounded bg-zinc-700 px-3 py-1 text-xs hover:bg-zinc-600 disabled:opacity-40"
+            className="rounded-lg border border-[#3b2b2b] bg-[#171313] px-3 py-2 text-xs hover:border-red-800 disabled:opacity-40"
             disabled={!status}
             onClick={() => run(() => api.control(status?.playing ? "pause" : "play"))}
           >
@@ -165,7 +175,7 @@ export function Dashboard() {
           </button>
           <select
             aria-label="Replay speed"
-            className="rounded bg-zinc-800 px-2 py-1 text-xs"
+            className="rounded-lg border border-[#332929] bg-[#171313] px-3 py-2 text-xs"
             value={speed}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -184,7 +194,26 @@ export function Dashboard() {
             debug console
           </Link>
         </div>
+      </div>
       </header>
+
+      {status && info && <>
+        <nav role="tablist" aria-label="Race dashboard sections" className="grid grid-cols-2 gap-2 rounded-2xl border border-[#282020] bg-[#0d0b0b] p-2 sm:grid-cols-3 lg:grid-cols-5">
+          {SECTIONS.map((section, index) => {
+            const active = activeSection === section.id;
+            return <button key={section.id} type="button" role="tab" aria-controls="dashboard-panel" aria-selected={active} onClick={() => setActiveSection(section.id)} className={`rounded-xl px-3 py-3 text-left transition ${active ? "bg-red-950/70 ring-1 ring-red-800" : "hover:bg-[#181313]"}`}>
+              <span className={`block text-[9px] font-bold tracking-[0.18em] ${active ? "text-red-400" : "text-zinc-600"}`}>0{index + 1}</span>
+              <span className={`mt-1 block text-xs font-semibold ${active ? "text-white" : "text-zinc-300"}`}>{section.label}</span>
+              <span className="mt-1 hidden text-[10px] text-zinc-500 xl:block">{section.detail}</span>
+            </button>;
+          })}
+        </nav>
+        <div className="border-b border-[#292020] pb-3">
+          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-red-400">{info.focus_car.team} · #{focusCar}</p>
+          <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{SECTIONS.find((s) => s.id === activeSection)?.label}</h2>
+          <p className="mt-1 text-xs text-zinc-500">{SECTIONS.find((s) => s.id === activeSection)?.detail}</p>
+        </div>
+      </>}
 
       {error && <div className="rounded border border-red-600 bg-red-950 p-2 text-sm">{error}</div>}
       {combined.error && <div className="rounded border border-amber-700 bg-amber-950 p-2 text-sm" role="alert">{combined.error}</div>}
@@ -203,8 +232,8 @@ export function Dashboard() {
       )}
 
       {status && info && (
-        <>
-          <Panel>
+        <section id="dashboard-panel" role="tabpanel" className="space-y-4">
+          {activeSection === "overview" && <div className="space-y-4"><Panel>
             <RaceTimeline
               info={info}
               t={status.t}
@@ -221,8 +250,10 @@ export function Dashboard() {
               #{focusCar} FAILURE at {formatRaceTime(frame.failure.t)} - {frame.failure.mode}
             </div>
           )}
+          </div>}
 
           {/* ---------------------------------------- predictive maintenance */}
+          {activeSection === "vehicle" && <div className="space-y-4">
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
             <Panel title={`Predictive maintenance - #${focusCar}`} className="lg:col-span-2 2xl:col-span-1">
               <HealthPanel health={health} />
@@ -234,15 +265,29 @@ export function Dashboard() {
               <FailureForecastChart health={health} />
             </Panel>
           </div>
+          <Panel title="System health - all sensors (classic thresholds)"><ChannelGrid specs={specs} channels={frame?.channels ?? null} /></Panel>
+          </div>}
 
           {/* ---------------------------------------------------- strategy */}
+          {activeSection === "strategy" && <div className="space-y-4">
           <Panel title={`Combined decision - #${focusCar}`}>
             <DecisionPanel decision={combined.decision} busy={combined.busy} onVerdict={combined.submitVerdict} />
           </Panel>
+          </div>}
+          {activeSection === "engineer" && <div className="grid gap-3 xl:grid-cols-[1.4fr_0.6fr]">
           <Panel title={`AI race engineer - #${focusCar}`}>
             <EngineerPanel key={status.session_id} t={status.t} />
           </Panel>
+          <aside className="rounded-xl border border-[#382323] bg-[#110d0d] p-5">
+            <p className="text-[9px] font-bold uppercase tracking-[0.22em] text-red-400">Race room notes</p>
+            <h3 className="mt-2 text-lg font-semibold">Ask with the live context.</h3>
+            <p className="mt-2 text-xs leading-5 text-zinc-400">The engineer uses the replay timestamp and read-only race tools to explain health, strategy, and historical evidence.</p>
+            <ul className="mt-5 space-y-3 border-t border-[#382323] pt-4 text-xs text-zinc-300"><li>“Should we pit now? Explain the risks.”</li><li>“What changed in the last stint?”</li><li>“How does this compare to a safety car?”</li></ul>
+            <p className="mt-5 rounded-lg border border-[#382323] bg-black/30 p-3 text-[10px] leading-4 text-zinc-500">Advice is grounded in the replay. The engineer cannot alter the simulation or approve a call.</p>
+          </aside>
+          </div>}
 
+          {activeSection === "strategy" && <div className="space-y-4">
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
             <Panel title={`Strategy - #${focusCar} (${info.focus_car.class})`} className="lg:col-span-2 2xl:col-span-1">
               <StrategyPanel strategy={strategy} />
@@ -257,8 +302,10 @@ export function Dashboard() {
               <OutlookChart strategy={strategy} />
             </Panel>
           </div>
+          </div>}
 
           {/* ------------------------------------------- map / car / tower */}
+          {activeSection === "overview" && <div className="space-y-4">
           <div className="grid gap-3 xl:grid-cols-[1.25fr_0.8fr_1.1fr]">
             <Panel title={`${info.track.name} - live positions`}>
               <TrackMap track={track} standings={standings} focusCar={focusCar} flag={race?.flag} classFilter={null} />
@@ -270,8 +317,11 @@ export function Dashboard() {
               <TimingTower standings={standings} focusCar={focusCar} classFilter={towerClass} onClassChange={setTowerSel} />
             </Panel>
           </div>
+          <Panel title="Race events"><EventLog events={events} focusCar={focusCar} /></Panel>
+          </div>}
 
           {/* ------------------------------------------------ live charts */}
+          {activeSection === "telemetry" && <div className="space-y-4">
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
             <Panel>
               <LiveTraceChart buffer={history.trace} version={history.version} />
@@ -310,17 +360,10 @@ export function Dashboard() {
               <WeatherChart weather={weather} />
             </Panel>
           </div>
+          </div>}
 
           {/* -------------------------------------------- health + events */}
-          <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
-            <Panel title="System health - all sensors (classic thresholds)">
-              <ChannelGrid specs={specs} channels={frame?.channels ?? null} />
-            </Panel>
-            <Panel title="Race events">
-              <EventLog events={events} focusCar={focusCar} />
-            </Panel>
-          </div>
-        </>
+        </section>
       )}
     </div>
   );

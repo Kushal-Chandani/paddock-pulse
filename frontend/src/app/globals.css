@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
+  --background: #080707;
   --foreground: #f4f4f5;
 }
 
@@ -20,7 +20,9 @@
 }
 
 body {
-  background: var(--background);
+  background:
+    radial-gradient(ellipse at 50% -18%, rgb(91 20 20 / 22%), transparent 48rem),
+    var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Arial, Helvetica, sans-serif;
 }
