@@ -16,7 +16,8 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.data.catalog import DATASETS
-from app.sim.channels import channel_catalog
+from app.pm.model import get_model
+from app.sim.channels import CHANNELS_BY_NAME, channel_catalog
 from app.sim.engine import DatasetNotAvailable, RaceSimulator
 from app.sim.faults import FAULT_TYPES
 from app.sim.scenario import load_scenarios
@@ -226,6 +227,58 @@ def weather_hist(t: float | None = None, step_s: float = Query(default=300.0, ge
     """Real trackside weather history up to time t."""
     s = _session()
     return s.sim.weather_history(_t(s, t), step_s)
+
+
+@app.get("/api/pm/model")
+def pm_model() -> dict:
+    """What the predictive-maintenance model is and what it learned (for transparency)."""
+    try:
+        m = get_model()
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    sigs = []
+    for k, sig in m.signatures.items():
+        ft = FAULT_TYPES.get(k)
+        order = sorted(range(len(m.signals)), key=lambda i: -abs(sig.vector[i]))[:4]
+        sigs.append(
+            {
+                "fault": k,
+                "component": ft.component if ft else k,
+                "causes_failure": sig.causes_failure,
+                "failure_mode": ft.failure_mode if ft else "",
+                "growth_exponent": sig.shape,
+                "main_channels": [
+                    {"channel": m.signals[i], "z_at_failure": round(float(sig.vector[i]), 1)}
+                    for i in order
+                ],
+            }
+        )
+    return {
+        "trained_on": m.meta.get("trained_on"),
+        "meta": m.meta,
+        "signals": [
+            {"name": c, "label": CHANNELS_BY_NAME[c].label if c in CHANNELS_BY_NAME else c}
+            for c in m.signals
+        ],
+        "context": m.context,
+        "watch_threshold": m.watch_threshold,
+        "alert_threshold": m.alert_threshold,
+        "ewma_lambda": m.ewma_lambda,
+        "signatures": sigs,
+    }
+
+
+@app.get("/api/session/health")
+def session_health(t: float | None = None, history: bool = True) -> dict:
+    """Predictive maintenance for the focus car: anomaly score, diagnosis, time to failure.
+
+    Uses only laps completed by time t (no hidden truth, no future data).
+    """
+    s = _session()
+    try:
+        return s.sim.health(_t(s, t), history=history)
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
 
 
 @app.get("/api/session/truth")

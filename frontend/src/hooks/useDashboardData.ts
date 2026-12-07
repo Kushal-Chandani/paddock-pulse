@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { LapSummary, LapTimes, SessionInfo, SessionStatus, TrackInfo, WeatherHistory } from "@/lib/types";
+import type { HealthAssessment, LapSummary, LapTimes, SessionInfo, SessionStatus, TrackInfo, WeatherHistory } from "@/lib/types";
 
 const REFRESH_MS = 2500;
 
@@ -11,6 +11,7 @@ interface Snapshot {
   laps: LapSummary[];
   lapTimes: LapTimes;
   weather: WeatherHistory;
+  health: HealthAssessment | null;
 }
 
 /**
@@ -56,14 +57,16 @@ export function useDashboardData(status: SessionStatus | null, info: SessionInfo
       inFlight.current = true;
       const t = s.t;
       try {
-        const [laps, lapTimes, weather] = await Promise.all([
+        const [laps, lapTimes, weather, health] = await Promise.all([
           api.laps(t),
           api.lapTimes(t, cls),
           api.weather(t),
+          // the health model may be missing (not trained): the rest of the dashboard still works
+          api.sessionHealth(t).catch(() => null),
         ]);
         if (!alive) return;
         lastT.current = t;
-        setSnap({ sessionId, laps, lapTimes, weather });
+        setSnap({ sessionId, laps, lapTimes, weather, health });
       } catch {
         /* keep previous data */
       } finally {
@@ -85,5 +88,6 @@ export function useDashboardData(status: SessionStatus | null, info: SessionInfo
     laps: current?.laps ?? [],
     lapTimes: current?.lapTimes ?? null,
     weather: current?.weather ?? null,
+    health: current?.health ?? null,
   };
 }

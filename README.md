@@ -19,6 +19,7 @@ paddock-pulse/
 | Reference speed profile (where the car brakes and how fast it corners) | computed from the real track curvature with a simple lap-time simulation | 🔧 derived from real geometry |
 | On-board sensors of "our" car: temperatures, pressures, vibration, tyres, brakes, ERS, energy | **simulated**; teams never publish this | 🔧 synthetic, driven by the real laps/stints/weather |
 | Faults (cooling leak, gearbox wear, …) | injected by scenarios, with hidden ground truth | 🔧 synthetic |
+| Predictive-maintenance model (`backend/app/pm/model.json`) | trained on **Le Mans 2023** only (14 Hypercars, plus synthetic rain and fault runs); every scenario replays **2024**, so 2024 is an unseen test race | 🧠 learned |
 
 Default race: **24 Hours of Le Mans 2024**, focus car **#6 Porsche Penske 963**. Le Mans 2023 is also downloaded, as historical data for later phases.
 The data is downloaded by a script and is **not committed** to the repo.
@@ -59,14 +60,14 @@ Open http://localhost:3000, pick a scenario and press **Start scenario**.
 ```bash
 # backend: all tests (unit + real-data checks), lint
 cd backend
-uv run pytest                          # 106 tests
+uv run pytest                          # 136 tests (~1 min; the Phase 3 real-data evaluation is ~30 s)
 uv run pytest --cov=app                # with coverage report
 uv run pytest -m "not realdata"        # only fast unit tests (no download needed)
 uv run ruff check . && uv run ruff format --check .
 
 # frontend: unit/component tests, types, lint, production build
 cd frontend
-npm test                               # 43 tests
+npm test                               # 56 tests
 npm run typecheck
 npm run lint
 npm run build
@@ -80,8 +81,8 @@ npm run build
 |---|---|---|
 | 1 | Real-data race replay + car/sensor simulator + fault injection + live API + console | ✅ done |
 | 2 | Live dashboard (charts, timing tower, track map, weather) | ✅ done |
-| 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ⏳ next |
-| 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | |
+| 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ✅ done |
+| 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ⏳ next |
 | 5 | Combined decision engine (technical and strategy in one cost model, human approval) | |
 | 6 | AI race engineer agent (**Gemini** + tools + retrieval over race history) | |
 | 7 | Learning loop, evaluation, demo polish | |
@@ -118,6 +119,42 @@ Open http://localhost:3000 (the Phase 1 console is still at `/console`). Start *
 
 To rebuild the track geometry from OpenStreetMap (not normally needed): `uv run python -m app.data.track_geometry`
 
+### Phase 3: what to check
+
+How it works (all in `backend/app/pm/`). The monitor only sees telemetry and timing, never the hidden fault truth.
+
+1. **Healthy-behaviour model**: for every completed lap, 22 sensor signals (lap averages) are predicted from the lap's context: pace, the previous laps' pace, weather, throttle/speed/rpm, tyre compound and age. Each signal has its own ridge regression.
+2. **Anomaly score**: the differences between measured and predicted values are standardised, smoothed over laps (multivariate EWMA), and combined into one score (Hotelling T²) that knows which sensors normally move together. The watch and alert thresholds come from laps of cars the model was *not* fitted on. A warning needs 2 consecutive laps above the alert threshold.
+3. **Diagnosis**: each fault type has a learned pattern (which sensors move, how far, and how that depends on engine load). The anomaly is matched against every pattern. Anything that matches no pattern is reported as "unknown". The sensor-drift pattern is flagged as a likely sensor fault, not a mechanical one.
+4. **Time to failure**: the matched fault's strength, lap by lap, is fitted with a learned growth curve and extrapolated to the strength at which that part failed in training. You get a predicted failure time with a range.
+
+```bash
+cd backend
+uv run python -m app.pm.evaluate        # scores every scenario against the hidden truth (~20 s)
+uv run python -m app.pm.train           # optional: retrain from Le Mans 2023 (~1 min); writes app/pm/model.json
+```
+
+Evaluation on the unseen 2024 race (from `app.pm.evaluate`):
+
+| Scenario | AI warning before failure | Classic threshold alarm before failure | Diagnosis | Predicted failure time: mean error / interval contains truth |
+|---|---|---|---|---|
+| Cooling leak + safety car | **1h15** | 11 min | cooling leak ✅ | 6% / 100% |
+| Gearbox bearing (night, rain) | **2h47** | 1h19 | gearbox ✅ | 10% / 87% |
+| Brake disc FR | **1h42** | 25 min | brake ✅ | 3% / 100% |
+| Hybrid battery heat | **1h19** | 15 min | hybrid ✅ | 6% / 100% |
+| Slow puncture RL | **12 min** | 7 min | puncture ✅ | a few minutes / 100% |
+| Sensor drift (no real fault) | warning, flagged as **sensor fault**, never critical | none | sensor drift ✅ | no failure predicted ✅ |
+| Clean race, full 24 h | **0 false warnings** (night rain and safety cars included) | | | |
+
+In the UI (http://localhost:3000), start **"Cooling leak meets a safety car"** at 10x:
+
+1. A new **Predictive maintenance** row: status (OK / WATCH / WARNING / CRITICAL), a one-line summary, predicted failure time with its range, likely causes with probabilities, the sensors that deviate most from the healthy model (actual vs expected, in σ), and a comparison with classic thresholds. The header shows a HEALTH chip, and the race timeline gets an AI-health strip.
+2. At ~5:15 the status is OK. Jump to **6:20**: WARNING, "Cooling system leak, failure predicted in ~1h20". Coolant pressure is only 0.13 bar below what the model expects (2.10 vs 2.23), far above the 1.6 bar classic threshold, but that is −38σ for this sensor. The classic thresholds still show OK.
+3. Jump to **7:10**, in the real safety car: CRITICAL, "failure in ~20 min, expected at 07:30:55" (the hidden truth is 07:30:00). The **Failure forecast** chart shows the prediction settling over the laps.
+4. After 7:30 the car stops and the panel reads "Predictive warning 1h 05m before the first classic threshold alarm".
+5. Try **"False alarm: coolant sensor drift"**: WARNING, but described as a likely sensor fault, with no failure prediction and never CRITICAL.
+6. Try **"Gearbox bearing wear at night"**: no false alarm through the long night rain, then a gearbox diagnosis about 2h45 before the failure.
+
 ### Scenarios (`backend/app/scenarios/*.json`)
 
 | id | What happens |
@@ -145,5 +182,7 @@ To rebuild the track geometry from OpenStreetMap (not normally needed): `uv run 
 | GET | `/api/session/laps?t=` | #focus completed laps: sectors, stint, tyres, per-lap sensor summary |
 | GET | `/api/session/laptimes?t=&class=` | lap times of all cars (or one class) |
 | GET | `/api/session/weather?t=&step_s=` | real weather history up to t |
+| GET | `/api/session/health?t=&history=` | predictive maintenance: status, anomaly score, diagnosis, time to failure, contributing sensors, classic comparison, per-lap history |
+| GET | `/api/pm/model` | what the model is: training race, signals, thresholds, learned fault patterns |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |

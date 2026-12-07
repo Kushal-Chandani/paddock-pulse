@@ -1,5 +1,6 @@
 import { formatRaceTime } from "@/lib/format";
-import type { LapSummary, SessionInfo, WeatherHistory } from "@/lib/types";
+import { STATUS_STYLE, statusSegments } from "@/lib/health";
+import type { HealthHistoryRow, LapSummary, SessionInfo, WeatherHistory } from "@/lib/types";
 
 /**
  * Whole-race overview bar: flag periods, rain, our pit stops, failure, current time.
@@ -11,6 +12,7 @@ export function RaceTimeline({
   laps,
   weather,
   failureT,
+  health,
   onSeek,
 }: {
   info: SessionInfo;
@@ -18,6 +20,7 @@ export function RaceTimeline({
   laps: LapSummary[];
   weather: WeatherHistory | null;
   failureT?: number | null;
+  health?: HealthHistoryRow[] | null;
   onSeek?: (t: number) => void;
 }) {
   const D = info.duration_s;
@@ -41,6 +44,7 @@ export function RaceTimeline({
     });
   }
   const pits = laps.filter((l) => l.pit_time_s > 0);
+  const healthSegs = health ? statusSegments(health.filter((r) => r.t <= t)) : [];
 
   return (
     <div className="select-none" data-testid="race-timeline">
@@ -91,6 +95,18 @@ export function RaceTimeline({
           data-testid="tl-cursor"
         />
       </div>
+      {/* predictive-maintenance status per lap (only once an anomaly has been seen) */}
+      <div className="relative mt-0.5 h-1.5 rounded bg-zinc-800/60" data-testid="tl-health">
+        {healthSegs.map((g, i) => (
+          <div
+            key={i}
+            data-testid="tl-health-seg"
+            className={`absolute h-1.5 ${STATUS_STYLE[g.status].bar}`}
+            style={{ left: pct(g.a), width: pct(Math.max(g.b - g.a, 60)) }}
+            title={`AI health ${STATUS_STYLE[g.status].label} ${formatRaceTime(g.a)} - ${formatRaceTime(g.b)}`}
+          />
+        ))}
+      </div>
       <div className="relative h-4 text-[10px] text-zinc-500">
         {hours
           .filter((h) => h % 2 === 0)
@@ -104,6 +120,11 @@ export function RaceTimeline({
         <span><span className="mr-1 inline-block h-2 w-3 bg-yellow-500" />safety car / FCY</span>
         <span><span className="mr-1 inline-block h-2 w-3 bg-sky-500" />rain</span>
         <span><span className="mr-1 inline-block h-2 w-0.5 bg-zinc-200" />our pit stops</span>
+        <span>
+          AI health: <span className="mx-1 inline-block h-1.5 w-3 bg-yellow-400" />watch
+          <span className="mx-1 inline-block h-1.5 w-3 bg-orange-500" />warning
+          <span className="mx-1 inline-block h-1.5 w-3 bg-red-600" />critical
+        </span>
       </div>
     </div>
   );

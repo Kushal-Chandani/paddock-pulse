@@ -154,3 +154,28 @@ def test_phase2_endpoints(client):
 
     race = client.get("/api/session/race", params={"t": 1500}).json()
     assert all("track_distance_m" in s for s in race["standings"])
+
+
+def test_pm_model_endpoint(client):
+    m = client.get("/api/pm/model").json()
+    assert m["trained_on"] == "wec-2023-le-mans-race"
+    assert len(m["signals"]) == 22 and m["watch_threshold"] < m["alert_threshold"]
+    cool = next(s for s in m["signatures"] if s["fault"] == "cooling_leak")
+    assert cool["causes_failure"] is True
+    assert cool["main_channels"][0]["channel"].startswith("coolant")
+
+
+def test_session_health_endpoint(client):
+    start(client, "mini-cooling")
+    h = client.get("/api/session/health", params={"t": 3500}).json()
+    assert h["status"] in ("warning", "critical")
+    assert h["diagnosis"][0]["fault"] == "cooling_leak"
+    assert h["prognosis"]["ttf_s"] > 0
+    assert h["history"] and all(r["t"] <= 3500 for r in h["history"])
+    assert h["classic"]["level"] in ("ok", "warn", "alarm")
+    # default t = current replay time (1000: before any scored lap)
+    h0 = client.get("/api/session/health", params={"history": False}).json()
+    assert h0["status"] == "ok" and h0["history"] is None
+    assert client.get("/api/session/health", params={"t": 1e9}).status_code == 422
+    client.delete("/api/session")
+    assert client.get("/api/session/health").status_code == 404

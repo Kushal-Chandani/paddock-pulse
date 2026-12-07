@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -10,6 +11,8 @@ import pandas as pd
 
 from app.data.alkamel import load_laps, load_results, load_weather, race_start_utc
 from app.data.catalog import Dataset, get_dataset
+from app.pm.model import get_model
+from app.pm.monitor import HealthMonitor
 from app.sim.car_model import CarModel
 from app.sim.history import LapHistory, lap_times, track_info, weather_history
 from app.sim.jsonable import jsonable
@@ -91,6 +94,8 @@ class RaceSimulator:
         self.focus = scenario.focus_car
         self.focus_class = self.timeline.cars[self.focus].cls
         self.lap_history = LapHistory(self)
+        self._health: HealthMonitor | None = None
+        self._health_lock = threading.Lock()
 
     # ---------------------------------------------------------------- info
     @property
@@ -229,6 +234,18 @@ class RaceSimulator:
 
     def track_info(self) -> dict:
         return jsonable(track_info(self))
+
+    # ------------------------------------------------- predictive maintenance
+    @property
+    def health_monitor(self) -> HealthMonitor:
+        with self._health_lock:
+            if self._health is None:
+                self._health = HealthMonitor(self.car, get_model())
+            return self._health
+
+    def health(self, t: float, history: bool = True) -> dict:
+        """Predictive-maintenance assessment of the focus car from laps completed by t."""
+        return jsonable(self.health_monitor.assess(t, history=history))
 
     def truth_at(self, t: float) -> list[dict]:
         """Hidden ground truth of injected faults (for evaluation / debug only)."""

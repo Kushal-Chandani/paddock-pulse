@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CarPanel } from "@/components/CarPanel";
 import { ChannelGrid } from "@/components/ChannelGrid";
 import { EventLog } from "@/components/EventLog";
+import { HealthPanel } from "@/components/HealthPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
 import { TimingTower } from "@/components/TimingTower";
 import { TrackMap } from "@/components/TrackMap";
@@ -16,11 +17,13 @@ import {
   TrendChart,
   WeatherChart,
 } from "@/components/charts/DashboardCharts";
+import { AnomalyScoreChart, FailureForecastChart } from "@/components/charts/HealthCharts";
 import { useDashboardData } from "@/hooks/useDashboardData";
 import { useRaceStream } from "@/hooks/useRaceStream";
 import { useTelemetryHistory } from "@/hooks/useTelemetryHistory";
 import { api } from "@/lib/api";
 import { flagStyle, formatRaceTime } from "@/lib/format";
+import { STATUS_STYLE } from "@/lib/health";
 import type { ChannelSpec, Scenario } from "@/lib/types";
 
 const SPEEDS = [1, 10, 30, 60, 120, 300, 600];
@@ -38,7 +41,7 @@ export function Dashboard() {
   const history = useTelemetryHistory();
   const stream = useRaceStream({ hz: 10, onMessage: history.ingest });
   const { status, info, frame, race, events } = stream;
-  const { track, laps, lapTimes, weather } = useDashboardData(status, info);
+  const { track, laps, lapTimes, weather, health } = useDashboardData(status, info);
 
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [specs, setSpecs] = useState<ChannelSpec[]>([]);
@@ -101,6 +104,15 @@ export function Dashboard() {
                   "dry"
                 )}{" "}
                 · {race.weather.humidity_pct.toFixed(0)}% RH
+              </span>
+            )}
+            {health && (
+              <span
+                className={`rounded px-2 py-1 text-xs font-bold ${STATUS_STYLE[health.status].className}`}
+                data-testid="header-health"
+                title="Predictive maintenance status of our car"
+              >
+                {STATUS_STYLE[health.status].icon} HEALTH {STATUS_STYLE[health.status].label}
               </span>
             )}
           </>
@@ -174,6 +186,7 @@ export function Dashboard() {
               laps={laps}
               weather={weather}
               failureT={failureT}
+              health={health?.history}
               onSeek={(t) => run(() => api.control("seek", t))}
             />
           </Panel>
@@ -183,6 +196,19 @@ export function Dashboard() {
               #{focusCar} FAILURE at {formatRaceTime(frame.failure.t)} - {frame.failure.mode}
             </div>
           )}
+
+          {/* ---------------------------------------- predictive maintenance */}
+          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
+            <Panel title={`Predictive maintenance - #${focusCar}`} className="lg:col-span-2 2xl:col-span-1">
+              <HealthPanel health={health} />
+            </Panel>
+            <Panel>
+              <AnomalyScoreChart health={health} />
+            </Panel>
+            <Panel>
+              <FailureForecastChart health={health} />
+            </Panel>
+          </div>
 
           {/* ------------------------------------------- map / car / tower */}
           <div className="grid gap-3 xl:grid-cols-[1.25fr_0.8fr_1.1fr]">

@@ -87,6 +87,13 @@ class SimulationSession:
         return self.status()
 
 
+def _warm_health(session: SimulationSession) -> None:
+    try:
+        session.sim.health_monitor.advance_to(session.clock.now())
+    except Exception:  # noqa: BLE001 - warm-up is best effort; the endpoint reports errors
+        pass
+
+
 class SessionManager:
     def __init__(self) -> None:
         self.current: SimulationSession | None = None
@@ -95,6 +102,9 @@ class SessionManager:
         self, sim: RaceSimulator, speed: float, start_at: float | None, autoplay: bool
     ) -> SimulationSession:
         session = SimulationSession(sim, speed=speed, start_at=start_at)
+        # the health monitor needs every lap up to the start time: compute it in the
+        # background so the first /api/session/health request is fast
+        threading.Thread(target=_warm_health, args=(session,), daemon=True).start()
         if autoplay:
             session.clock.play()
         self.current = session
