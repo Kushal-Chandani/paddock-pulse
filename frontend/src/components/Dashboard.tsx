@@ -98,12 +98,12 @@ export function Dashboard() {
   const selectedScenario = scenarios.find((s) => s.id === selected);
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-[1600px] space-y-5 overflow-hidden bg-transparent p-4 text-zinc-100 sm:p-6">
+    <div className="relative mx-auto min-h-screen w-full max-w-[1760px] space-y-3 overflow-hidden bg-transparent p-3 text-zinc-100 sm:space-y-4 sm:p-5">
       {/* ---------------------------------------------------------- header */}
-      <header className="rounded-2xl border border-[#332323] bg-[#0d0b0b] p-4 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-5">
-        <div className="flex flex-wrap items-center gap-3">
-        <div className="mr-2">
-          <Link href="/" aria-label="Paddock Pulse home" className="relative block h-12 w-44 overflow-hidden sm:w-48">
+      <header className="rounded-xl border border-[#332323] bg-[#0d0b0b]/95 px-3 py-2.5 shadow-[0_14px_48px_rgba(0,0,0,0.3)] sm:px-4">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div className="flex items-center gap-3">
+          <Link href="/" aria-label="Paddock Pulse home" className="relative block h-9 w-36 overflow-hidden sm:w-40">
             <Image
               src="/PaddockPulse_logo.jfif"
               alt="Paddock Pulse"
@@ -112,18 +112,18 @@ export function Dashboard() {
               className="object-cover"
             />
           </Link>
-          <p className="text-[11px] text-zinc-500">AI race engineer · live dashboard</p>
+          <p className="hidden text-[10px] text-zinc-500 sm:block">RACE INTELLIGENCE · LIVE</p>
         </div>
         {status && (
           <>
-            <span className="font-mono text-3xl tabular-nums" data-testid="race-time">
+            <span className="font-mono text-2xl font-semibold tabular-nums sm:text-[27px]" data-testid="race-time">
               {formatRaceTime(status.t)}
             </span>
             <span className={`rounded px-2 py-1 text-xs font-bold ${flag.className}`} data-testid="flag">
               {flag.label}
             </span>
             {race?.weather && (
-              <span className="text-xs text-zinc-300">
+              <span className="hidden text-[11px] text-zinc-300 xl:inline">
                 Air {race.weather.air_temp_c.toFixed(1)}°C · Track {race.weather.track_temp_c.toFixed(1)}°C ·{" "}
                 {race.weather.raining ? (
                   <b className="text-sky-300">RAIN {race.weather.rain_intensity}</b>
@@ -154,10 +154,10 @@ export function Dashboard() {
             )}
           </>
         )}
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        <div className="ml-auto flex w-full flex-wrap items-center gap-2 lg:w-auto">
           <select
             aria-label="Scenario"
-            className="max-w-[260px] rounded-lg border border-[#332929] bg-[#171313] px-3 py-2 text-xs"
+            className="max-w-[220px] min-w-0 flex-1 rounded-lg border border-[#332929] bg-[#171313] px-3 py-2 text-xs sm:flex-none"
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
             title={selectedScenario?.description}
@@ -207,21 +207,22 @@ export function Dashboard() {
       </header>
 
       {status && info && <>
-        <nav role="tablist" aria-label="Race dashboard sections" className="grid grid-cols-2 gap-2 rounded-2xl border border-[#282020] bg-[#0d0b0b] p-2 sm:grid-cols-3 lg:grid-cols-5">
+        <nav role="tablist" aria-label="Race dashboard sections" className="flex gap-1 overflow-x-auto rounded-xl border border-[#282020] bg-[#0d0b0b] p-1.5">
           {SECTIONS.map((section, index) => {
             const active = activeSection === section.id;
-            return <button key={section.id} type="button" role="tab" aria-controls="dashboard-panel" aria-selected={active} onClick={() => setActiveSection(section.id)} className={`rounded-xl px-3 py-3 text-left transition ${active ? "bg-red-950/70 ring-1 ring-red-800" : "hover:bg-[#181313]"}`}>
-              <span className={`block text-[9px] font-bold tracking-[0.18em] ${active ? "text-red-400" : "text-zinc-600"}`}>0{index + 1}</span>
-              <span className={`mt-1 block text-xs font-semibold ${active ? "text-white" : "text-zinc-300"}`}>{section.label}</span>
-              <span className="mt-1 hidden text-[10px] text-zinc-500 xl:block">{section.detail}</span>
+            return <button key={section.id} type="button" role="tab" aria-controls="dashboard-panel" aria-selected={active} onClick={() => setActiveSection(section.id)} className={`min-w-[142px] flex-1 rounded-lg border px-3 py-2 text-left transition ${active ? "border-red-800/80 bg-red-950/55" : "border-transparent hover:bg-[#181313]"}`}>
+              <span className={`mr-2 text-[9px] font-bold tracking-[0.15em] ${active ? "text-red-400" : "text-zinc-600"}`}>0{index + 1}</span>
+              <span className={`text-xs font-semibold ${active ? "text-white" : "text-zinc-300"}`}>{section.label}</span>
             </button>;
           })}
         </nav>
-        <div className="relative overflow-hidden rounded-2xl border border-[#382323] bg-[linear-gradient(110deg,rgba(60,12,12,0.65),rgba(17,14,14,0.96)_55%)] px-5 py-5 sm:px-7">
-          <span aria-hidden="true" className="pointer-events-none absolute -right-2 -top-8 select-none text-[8rem] font-black italic leading-none tracking-tighter text-red-500/[0.06] sm:text-[10rem]">24H</span>
-          <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-red-400">{info.focus_car.team} · #{focusCar}</p>
-          <h2 className="relative mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{SECTIONS.find((s) => s.id === activeSection)?.label}</h2>
-          <p className="relative mt-1 text-xs text-zinc-400">{SECTIONS.find((s) => s.id === activeSection)?.detail}</p>
+        <div className="relative flex min-h-[76px] items-center justify-between overflow-hidden rounded-xl border border-[#382323] bg-[linear-gradient(100deg,rgba(60,12,12,0.55),rgba(17,14,14,0.96)_55%)] px-4 py-3 sm:px-5">
+          <span aria-hidden="true" className="pointer-events-none absolute -right-1 -top-8 select-none text-[7rem] font-black italic leading-none tracking-tighter text-red-500/[0.045]">24H</span>
+          <div className="relative">
+            <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-red-400">{info.focus_car.team} · #{focusCar}</p>
+            <h2 className="mt-0.5 text-xl font-semibold tracking-tight sm:text-2xl">{SECTIONS.find((s) => s.id === activeSection)?.label}</h2>
+          </div>
+          <p className="relative hidden max-w-sm text-right text-xs text-zinc-400 md:block">{SECTIONS.find((s) => s.id === activeSection)?.detail}</p>
         </div>
       </>}
 
@@ -293,8 +294,11 @@ export function Dashboard() {
           </div>}
 
           {/* ---------------------------------------------------- strategy */}
-          {activeSection === "strategy" && <div className="space-y-4">
-          <Panel title={`Combined decision - #${focusCar}`}>
+          {activeSection === "strategy" && <div className="space-y-3">
+          <Panel title={`Strategy call · #${focusCar}`} className="border-red-900/50 bg-[linear-gradient(115deg,rgba(45,10,10,0.46),#101010_54%)]">
+            <StrategyPanel strategy={strategy} />
+          </Panel>
+          <Panel title={`Combined technical decision · #${focusCar}`}>
             <DecisionPanel decision={combined.decision} busy={combined.busy} onVerdict={combined.submitVerdict} />
           </Panel>
           </div>}
@@ -311,12 +315,9 @@ export function Dashboard() {
           </aside>
           </div>}
 
-          {activeSection === "strategy" && <div className="space-y-4">
-          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
-            <Panel title={`Strategy - #${focusCar} (${info.focus_car.class})`} className="lg:col-span-2 2xl:col-span-1">
-              <StrategyPanel strategy={strategy} />
-            </Panel>
-            <Panel title="Race outlook and rival pit windows">
+          {activeSection === "strategy" && <div className="space-y-3">
+          <div className="grid gap-3 lg:grid-cols-[1.2fr_0.8fr]">
+            <Panel title={`Race outlook · ${info.focus_car.class} class`}>
               <div className="space-y-3">
                 <RaceOutlook strategy={strategy} />
                 <RivalTable strategy={strategy} />
