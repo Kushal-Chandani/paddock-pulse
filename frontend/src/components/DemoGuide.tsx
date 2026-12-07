@@ -20,7 +20,7 @@ const DEMOS = [
     title: "Explore a clean race",
     speed: 120,
     summary: "Compare normal telemetry, timing, weather, and race strategy with no injected fault.",
-    steps: "Use the charts, track map, and AI engineer to explore what healthy operation looks like.",
+    steps: "Use the charts, track map, and Apex engineer to explore what healthy operation looks like.",
   },
 ];
 

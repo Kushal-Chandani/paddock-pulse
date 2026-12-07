@@ -12,6 +12,7 @@ import { DemoGuide } from "@/components/DemoGuide";
 import { EngineerPanel } from "@/components/EngineerPanel";
 import { RaceOutlook, RivalTable, StrategyPanel } from "@/components/StrategyPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
+import { ScenarioSelect } from "@/components/ScenarioSelect";
 import { TimingTower } from "@/components/TimingTower";
 import { TrackMap } from "@/components/TrackMap";
 import {
@@ -103,7 +104,19 @@ export function Dashboard() {
       <header className="rounded-xl border border-[#332323] bg-[#0d0b0b]/95 px-3 py-2.5 shadow-[0_14px_48px_rgba(0,0,0,0.3)] sm:px-4">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div className="flex items-center gap-3">
-          <Link href="/" aria-label="Paddock Pulse home" className="relative block h-9 w-36 overflow-hidden sm:w-40">
+          <Link
+            href="/"
+            aria-label="Paddock Pulse home"
+            className="relative block h-9 w-36 overflow-hidden sm:w-40"
+            onClick={(event) => {
+              if (!status) return;
+              event.preventDefault();
+              void run(async () => {
+                await api.stopSession();
+                setActiveSection("overview");
+              });
+            }}
+          >
             <Image
               src="/PaddockPulse_logo.jfif"
               alt="Paddock Pulse"
@@ -155,19 +168,7 @@ export function Dashboard() {
           </>
         )}
         <div className="ml-auto flex w-full flex-wrap items-center gap-2 lg:w-auto">
-          <select
-            aria-label="Scenario"
-            className="max-w-[220px] min-w-0 flex-1 rounded-lg border border-[#332929] bg-[#171313] px-3 py-2 text-xs sm:flex-none"
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-            title={selectedScenario?.description}
-          >
-            {scenarios.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+          <ScenarioSelect scenarios={scenarios} value={selected} onChange={setSelected} />
           <button
             className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold hover:bg-red-600 disabled:opacity-40"
             disabled={!selected}
@@ -236,7 +237,7 @@ export function Dashboard() {
           <div className="relative max-w-2xl">
             <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-red-400">Endurance racing · live intelligence</p>
             <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">Every lap tells a story.<br /><span className="text-zinc-400">Find the next one.</span></h2>
-            <p className="mt-4 max-w-xl text-sm leading-6 text-zinc-400">Explore real Le Mans timing with predictive car health, race strategy, and an AI engineer grounded in the replay.</p>
+            <p className="mt-4 max-w-xl text-sm leading-6 text-zinc-400">Explore real Le Mans timing with predictive car health, race strategy, and an Apex engineer grounded in the replay.</p>
             <div className="mt-6 flex flex-wrap gap-2 text-[9px] font-bold uppercase tracking-[0.16em] text-zinc-300"><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">24 hour replay</span><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">Live telemetry</span><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">Strategy room</span></div>
           </div>
         </section>
