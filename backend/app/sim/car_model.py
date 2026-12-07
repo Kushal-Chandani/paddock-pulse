@@ -30,6 +30,7 @@ PIT_TRANSIT_S = 14.0  # pit-lane driving time each side of the stationary stop
 BRAKE_PAD_NEW_MM = 32.0
 BRAKE_PAD_CHANGE_BELOW_MM = 12.0
 NOISE_TICK_S = 0.1
+MAX_STINT_SCALE = 1.1  # energy per lap at most 10% above the car's typical stint
 
 
 @dataclass
@@ -146,7 +147,9 @@ class CarModel:
         known = [s for s in scales if s is not None]
         typical = float(np.median(known)) if known else 100.0 / 12.0
         for idx, scale in zip(stints, scales, strict=True):
-            scale = typical if scale is None else scale
+            # a short stint (splash, early stop) ends with energy left, it does not burn the
+            # whole tank in a few laps: never consume faster than a typical stint
+            scale = typical if scale is None else min(scale, typical * MAX_STINT_SCALE)
             cum = 100.0
             for i in idx:
                 energy_start[i] = cum

@@ -255,3 +255,108 @@ export interface HealthAssessment {
   classic: { level: "ok" | "warn" | "alarm"; channels: string[]; first_warn_t: number | null; first_alarm_t: number | null };
   history: HealthHistoryRow[] | null;
 }
+
+// ---------------------------------------------------------------- Phase 4: strategy
+export type StrategyAction = "BOX_NOW" | "BOX_EARLY" | "STAY_OUT" | "NONE";
+
+export interface StrategyOption {
+  id: string; // "plan" | "box_0" | "box_1" ...
+  label: string;
+  box_lap: number | null;
+  delta_s: { mean: number; p10: number; p50: number; p90: number }; // + = better than the plan
+  p_better: number;
+  p_worse: number;
+  expected_position: number;
+  p_position_gain: number;
+  p_position_loss: number;
+  position_dist: Record<string, number>;
+  first_stop_flag_share: { green: number; FCY: number; SC: number };
+  stops_mean: number;
+}
+
+export interface RivalPrediction {
+  car: string;
+  team: string;
+  manufacturer: string;
+  position: number;
+  status: string;
+  in_pit: boolean;
+  laps: number;
+  progress: number;
+  pace_s: number;
+  stint_laps: number;
+  energy_used: number;
+  budget: number;
+  pit_stops: number;
+  tyre_age_laps: number;
+  compound: string;
+  next_pit_lap: number | null;
+  next_pit_lap_lo: number | null;
+  next_pit_lap_hi: number | null;
+  next_pit_t: number | null;
+  gap_s: number | null;
+}
+
+export interface PitLossSummary {
+  median: number;
+  p10: number;
+  p90: number;
+  n: number;
+}
+
+export interface StrategyAssessment {
+  t: number;
+  as_of_t: number;
+  model: { priors_from: string; class: string; samples: number; energy_source: string };
+  situation: {
+    flag: string;
+    flag_kind: "green" | "SC" | "FCY" | "other";
+    neutralisation: {
+      current: "SC" | "FCY" | null;
+      current_since_s: number | null;
+      expected_remaining_s: number | null;
+      rate_per_hour: { SC: number; FCY: number };
+      observed: { SC: number; FCY: number };
+      green_hours: number;
+      prob_within: Record<string, { SC: number; FCY: number; any: number }>;
+    };
+    rain: {
+      raining_now: boolean;
+      issued_t: number;
+      p_rain_within: Record<string, number>;
+      curve: { lead_s: number; p: number }[];
+      source: string;
+    };
+    pit_loss_s: { green: PitLossSummary; SC: PitLossSummary; FCY: PitLossSummary };
+    class_green_lap_s: number;
+  };
+  outlook: { lead_s: number; t: number; p_neutral_by: number; p_rain: number | null }[];
+  rivals: RivalPrediction[];
+  focus: {
+    car: string;
+    status: string;
+    laps?: number;
+    class_position?: number;
+    pace_s?: number;
+    stint_laps?: number;
+    tyre_age_laps?: number;
+    compound?: string;
+    energy_pct?: number;
+    per_lap_pct?: number;
+    laps_left?: number;
+    max_extra_laps?: number;
+  };
+  horizon_s?: number;
+  race_end_in_horizon?: boolean;
+  options: StrategyOption[];
+  recommendation: {
+    action: StrategyAction;
+    option_id?: string;
+    headline: string;
+    confidence: number | null;
+    reasons: string[];
+    advisory?: string;
+  };
+  assumptions: string[];
+  compute_ms: number;
+}

@@ -6,6 +6,7 @@ import { CarPanel } from "@/components/CarPanel";
 import { ChannelGrid } from "@/components/ChannelGrid";
 import { EventLog } from "@/components/EventLog";
 import { HealthPanel } from "@/components/HealthPanel";
+import { RaceOutlook, RivalTable, StrategyPanel } from "@/components/StrategyPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
 import { TimingTower } from "@/components/TimingTower";
 import { TrackMap } from "@/components/TrackMap";
@@ -18,12 +19,14 @@ import {
   WeatherChart,
 } from "@/components/charts/DashboardCharts";
 import { AnomalyScoreChart, FailureForecastChart } from "@/components/charts/HealthCharts";
+import { OutlookChart } from "@/components/charts/StrategyCharts";
 import { useDashboardData } from "@/hooks/useDashboardData";
 import { useRaceStream } from "@/hooks/useRaceStream";
 import { useTelemetryHistory } from "@/hooks/useTelemetryHistory";
 import { api } from "@/lib/api";
 import { flagStyle, formatRaceTime } from "@/lib/format";
 import { STATUS_STYLE } from "@/lib/health";
+import { ACTION_STYLE } from "@/lib/strategy";
 import type { ChannelSpec, Scenario } from "@/lib/types";
 
 const SPEEDS = [1, 10, 30, 60, 120, 300, 600];
@@ -41,7 +44,7 @@ export function Dashboard() {
   const history = useTelemetryHistory();
   const stream = useRaceStream({ hz: 10, onMessage: history.ingest });
   const { status, info, frame, race, events } = stream;
-  const { track, laps, lapTimes, weather, health } = useDashboardData(status, info);
+  const { track, laps, lapTimes, weather, health, strategy } = useDashboardData(status, info);
 
   const [scenarios, setScenarios] = useState<Scenario[]>([]);
   const [specs, setSpecs] = useState<ChannelSpec[]>([]);
@@ -113,6 +116,16 @@ export function Dashboard() {
                 title="Predictive maintenance status of our car"
               >
                 {STATUS_STYLE[health.status].icon} HEALTH {STATUS_STYLE[health.status].label}
+              </span>
+            )}
+            {strategy && strategy.recommendation.action !== "NONE" && (
+              <span
+                className={`rounded px-2 py-1 text-xs font-bold ${ACTION_STYLE[strategy.recommendation.action].className}`}
+                data-testid="header-strategy"
+                title={strategy.recommendation.headline}
+              >
+                {ACTION_STYLE[strategy.recommendation.action].icon} STRATEGY{" "}
+                {ACTION_STYLE[strategy.recommendation.action].label}
               </span>
             )}
           </>
@@ -207,6 +220,22 @@ export function Dashboard() {
             </Panel>
             <Panel>
               <FailureForecastChart health={health} />
+            </Panel>
+          </div>
+
+          {/* ---------------------------------------------------- strategy */}
+          <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">
+            <Panel title={`Strategy - #${focusCar} (${info.focus_car.class})`} className="lg:col-span-2 2xl:col-span-1">
+              <StrategyPanel strategy={strategy} />
+            </Panel>
+            <Panel title="Race outlook and rival pit windows">
+              <div className="space-y-3">
+                <RaceOutlook strategy={strategy} />
+                <RivalTable strategy={strategy} />
+              </div>
+            </Panel>
+            <Panel>
+              <OutlookChart strategy={strategy} />
             </Panel>
           </div>
 

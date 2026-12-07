@@ -179,3 +179,24 @@ def test_session_health_endpoint(client):
     assert client.get("/api/session/health", params={"t": 1e9}).status_code == 422
     client.delete("/api/session")
     assert client.get("/api/session/health").status_code == 404
+
+
+def test_strategy_priors_endpoint(client):
+    p = client.get("/api/strategy/priors").json()
+    assert p["trained_on"] == "wec-2023-le-mans-race" and p["class"] == "HYPERCAR"
+    assert p["pit_loss"]["FCY"]["median_s"] < p["pit_loss"]["green"]["median_s"]
+    assert p["neutralisations"]["SC"]["count"] >= 1
+    assert "rain_slick_penalty" in p["assumptions"]
+
+
+def test_session_strategy_endpoint(client):
+    start(client, "mini-clean")
+    a = client.get("/api/session/strategy", params={"t": 1500}).json()
+    assert a["focus"]["car"] == "6" and a["options"][0]["id"] == "plan"
+    assert a["recommendation"]["action"] in ("BOX_NOW", "BOX_EARLY", "STAY_OUT")
+    assert {r["car"] for r in a["rivals"]} == {"6", "7"}
+    assert a["situation"]["neutralisation"]["prob_within"]["1800"]["any"] > 0
+    assert "_rates" not in a["situation"]["neutralisation"]
+    assert client.get("/api/session/strategy", params={"t": 1e9}).status_code == 422
+    client.delete("/api/session")
+    assert client.get("/api/session/strategy").status_code == 404

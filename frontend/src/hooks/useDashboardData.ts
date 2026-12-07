@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
-import type { HealthAssessment, LapSummary, LapTimes, SessionInfo, SessionStatus, TrackInfo, WeatherHistory } from "@/lib/types";
+import type {
+  HealthAssessment,
+  LapSummary,
+  LapTimes,
+  SessionInfo,
+  SessionStatus,
+  StrategyAssessment,
+  TrackInfo,
+  WeatherHistory,
+} from "@/lib/types";
 
 const REFRESH_MS = 2500;
 
@@ -22,6 +31,9 @@ interface Snapshot {
 export function useDashboardData(status: SessionStatus | null, info: SessionInfo | null) {
   const [track, setTrack] = useState<{ sessionId: number; data: TrackInfo } | null>(null);
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [strategy, setStrategy] = useState<{ sessionId: number; data: StrategyAssessment } | null>(null);
+  const strategyInFlight = useRef(false);
+  const strategyLastT = useRef<number | null>(null);
   const statusRef = useRef(status);
   const inFlight = useRef(false);
   const lastT = useRef<number | null>(null);
@@ -82,6 +94,36 @@ export function useDashboardData(status: SessionStatus | null, info: SessionInfo
     };
   }, [sessionId, cls]);
 
+  // strategy: its own loop - the Monte Carlo takes ~0.5 s and must not delay the rest
+  useEffect(() => {
+    if (sessionId == null) return;
+    let alive = true;
+    strategyLastT.current = null;
+    const refresh = async () => {
+      const s = statusRef.current;
+      if (!s || s.session_id !== sessionId || strategyInFlight.current) return;
+      if (strategyLastT.current != null && Math.abs(s.t - strategyLastT.current) < 1) return;
+      strategyInFlight.current = true;
+      try {
+        const data = await api.sessionStrategy(s.t);
+        if (!alive) return;
+        strategyLastT.current = s.t;
+        setStrategy({ sessionId, data });
+      } catch {
+        /* strategy priors missing or backend busy: keep previous */
+      } finally {
+        strategyInFlight.current = false;
+      }
+    };
+    const first = setTimeout(refresh, 0);
+    const id = setInterval(refresh, REFRESH_MS);
+    return () => {
+      alive = false;
+      clearTimeout(first);
+      clearInterval(id);
+    };
+  }, [sessionId]);
+
   const current = snap && snap.sessionId === sessionId ? snap : null;
   return {
     track: track && track.sessionId === sessionId ? track.data : null,
@@ -89,5 +131,6 @@ export function useDashboardData(status: SessionStatus | null, info: SessionInfo
     lapTimes: current?.lapTimes ?? null,
     weather: current?.weather ?? null,
     health: current?.health ?? null,
+    strategy: strategy && strategy.sessionId === sessionId ? strategy.data : null,
   };
 }

@@ -26,6 +26,7 @@ class Dataset:
     track_id: str
     default_focus_car: str
     description: str
+    scheduled_s: float = 24 * 3600.0  # scheduled race length (known before the start)
 
     @property
     def laps_file(self) -> str:

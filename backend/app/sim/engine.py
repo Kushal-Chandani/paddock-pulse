@@ -20,6 +20,7 @@ from app.sim.scenario import Scenario
 from app.sim.timeline import FLAG_NAMES, RaceTimeline
 from app.sim.track import TrackProfile, build_track
 from app.sim.weather import WeatherModel
+from app.strategy.engine import StrategyEngine
 
 
 class DatasetNotAvailable(FileNotFoundError):
@@ -96,6 +97,7 @@ class RaceSimulator:
         self.lap_history = LapHistory(self)
         self._health: HealthMonitor | None = None
         self._health_lock = threading.Lock()
+        self._strategy: StrategyEngine | None = None
 
     # ---------------------------------------------------------------- info
     @property
@@ -246,6 +248,18 @@ class RaceSimulator:
     def health(self, t: float, history: bool = True) -> dict:
         """Predictive-maintenance assessment of the focus car from laps completed by t."""
         return jsonable(self.health_monitor.assess(t, history=history))
+
+    # --------------------------------------------------------------- strategy
+    @property
+    def strategy_engine(self) -> StrategyEngine:
+        with self._health_lock:
+            if self._strategy is None:
+                self._strategy = StrategyEngine(self)
+            return self._strategy
+
+    def strategy(self, t: float) -> dict:
+        """Strategy assessment at t: race outlook, rival predictions, ranked pit options."""
+        return jsonable(self.strategy_engine.assess(t))
 
     def truth_at(self, t: float) -> list[dict]:
         """Hidden ground truth of injected faults (for evaluation / debug only)."""

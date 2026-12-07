@@ -10,6 +10,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import Literal
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ from app.sim.channels import CHANNELS_BY_NAME, channel_catalog
 from app.sim.engine import DatasetNotAvailable, RaceSimulator
 from app.sim.faults import FAULT_TYPES
 from app.sim.scenario import load_scenarios
+from app.strategy.priors import get_priors
 
 from .session import SessionManager, SimulationSession, compact_race_state
 
@@ -277,6 +279,60 @@ def session_health(t: float | None = None, history: bool = True) -> dict:
     s = _session()
     try:
         return s.sim.health(_t(s, t), history=history)
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/api/strategy/priors")
+def strategy_priors() -> dict:
+    """What the strategy engine learned from the historical race (for transparency)."""
+    try:
+        p = get_priors()
+    except FileNotFoundError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    gl = p["green_lap_s"]
+
+    def loss(v: list[float]) -> dict:
+        x = np.asarray(v, float) * gl
+        return {
+            "n": len(x),
+            "median_s": round(float(np.median(x)), 1),
+            "mean_s": round(float(np.mean(x)), 1),
+        }
+
+    return {
+        "trained_on": p["trained_on"],
+        "class": p["class"],
+        "green_lap_s": gl,
+        "fuel_effect_s_per_lap": p["fuel_effect_s_per_lap"],
+        "tyre_age_s_per_lap": p["tyre_age_s_per_lap"],
+        "lap_noise_sd_s": p["lap_noise_sd_s"],
+        "speed_factor": p["speed_factor"],
+        "pit_loss": {k: loss(v) for k, v in p["pit"]["loss_laps"].items()},
+        "pit": {k: v for k, v in p["pit"].items() if k != "loss_laps"},
+        "stint_laps_median": float(np.median(p["stint_laps"])),
+        "neutralisations": {
+            "green_hours": p["neutral"]["green_hours"],
+            **{
+                k: {
+                    "count": p["neutral"][k]["count"],
+                    "median_duration_s": float(np.median(p["neutral"][k]["durations_s"])),
+                }
+                for k in ("SC", "FCY")
+            },
+        },
+        "opportunistic_pit": p["opportunistic_pit"],
+        "assumptions": p["assumptions"],
+    }
+
+
+@app.get("/api/session/strategy")
+def session_strategy(t: float | None = None) -> dict:
+    """Strategy for the focus car: outlook (SC/FCY, rain), rival pit predictions and pit
+    options ranked by Monte Carlo simulation. Uses only information available at time t."""
+    s = _session()
+    try:
+        return s.sim.strategy(_t(s, t))
     except FileNotFoundError as exc:
         raise HTTPException(503, str(exc)) from exc
 

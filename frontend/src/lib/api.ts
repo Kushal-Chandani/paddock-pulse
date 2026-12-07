@@ -6,6 +6,7 @@ import type {
   Scenario,
   SessionInfo,
   SessionStatus,
+  StrategyAssessment,
   TrackInfo,
   WeatherHistory,
 } from "./types";
@@ -66,6 +67,7 @@ export const api = {
     ),
   sessionHealth: (t: number, history = true) =>
     request<HealthAssessment>(`/api/session/health?t=${t}&history=${history}`),
+  sessionStrategy: (t: number) => request<StrategyAssessment>(`/api/session/strategy?t=${t}`),
   control: (action: "play" | "pause" | "seek" | "speed", value?: number) =>
     request<SessionStatus>("/api/session/control", {
       method: "POST",

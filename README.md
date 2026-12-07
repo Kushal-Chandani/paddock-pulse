@@ -20,6 +20,8 @@ paddock-pulse/
 | On-board sensors of "our" car: temperatures, pressures, vibration, tyres, brakes, ERS, energy | **simulated**; teams never publish this | 🔧 synthetic, driven by the real laps/stints/weather |
 | Faults (cooling leak, gearbox wear, …) | injected by scenarios, with hidden ground truth | 🔧 synthetic |
 | Predictive-maintenance model (`backend/app/pm/model.json`) | trained on **Le Mans 2023** only (14 Hypercars, plus synthetic rain and fault runs); every scenario replays **2024**, so 2024 is an unseen test race | 🧠 learned |
+| Strategy priors (`backend/app/strategy/priors.json`): pit loss under green / SC / FCY, stint lengths, SC/FCY rate and durations, how teams react to them, fuel effect | measured on the real **Le Mans 2023** timing (Hypercar) | 🧠 learned |
+| Rain forecast feed used by the strategy engine | **simulated** from the real 2024 rain record with lead-time dependent error (no archive of the real forecasts exists) | 🔧 synthetic |
 
 Default race: **24 Hours of Le Mans 2024**, focus car **#6 Porsche Penske 963**. Le Mans 2023 is also downloaded, as historical data for later phases.
 The data is downloaded by a script and is **not committed** to the repo.
@@ -60,14 +62,14 @@ Open http://localhost:3000, pick a scenario and press **Start scenario**.
 ```bash
 # backend: all tests (unit + real-data checks), lint
 cd backend
-uv run pytest                          # 136 tests (~1 min; the Phase 3 real-data evaluation is ~30 s)
+uv run pytest                          # 169 tests (~70 s; the Phase 3+4 real-data checks are ~45 s)
 uv run pytest --cov=app                # with coverage report
 uv run pytest -m "not realdata"        # only fast unit tests (no download needed)
 uv run ruff check . && uv run ruff format --check .
 
 # frontend: unit/component tests, types, lint, production build
 cd frontend
-npm test                               # 56 tests
+npm test                               # 67 tests
 npm run typecheck
 npm run lint
 npm run build
@@ -82,8 +84,8 @@ npm run build
 | 1 | Real-data race replay + car/sensor simulator + fault injection + live API + console | ✅ done |
 | 2 | Live dashboard (charts, timing tower, track map, weather) | ✅ done |
 | 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ✅ done |
-| 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ⏳ next |
-| 5 | Combined decision engine (technical and strategy in one cost model, human approval) | |
+| 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ✅ done |
+| 5 | Combined decision engine (technical and strategy in one cost model, human approval) | ⏳ next |
 | 6 | AI race engineer agent (**Gemini** + tools + retrieval over race history) | |
 | 7 | Learning loop, evaluation, demo polish | |
 
@@ -155,6 +157,42 @@ In the UI (http://localhost:3000), start **"Cooling leak meets a safety car"** a
 5. Try **"False alarm: coolant sensor drift"**: WARNING, but described as a likely sensor fault, with no failure prediction and never CRITICAL.
 6. Try **"Gearbox bearing wear at night"**: no false alarm through the long night rain, then a gearbox diagnosis about 2h45 before the failure.
 
+### Phase 4: what to check
+
+How it works (all in `backend/app/strategy/`). Everything uses only what a team knows at time t: real timing up to t, our car's telemetry, the flag, and the forecast feed. It never reads timing after t (a test changes every lap after t and checks that nothing moves) and never sees the hidden fault truth.
+
+1. **Priors from history** (`priors.py`, from Le Mans 2023): what a stop costs in time against the field under green (~69 s), FCY (~24 s) and safety car (~60 s, with a long tail). That last one is a real Le Mans effect: with three safety-car trains, cars often queue at the closed pit exit. Also: stints (~12 laps), refuelling (~1 s per lap of energy), fuel burn (laps get 0.21 s faster through a stint; tyre age has no measurable effect), SC/FCY rate and durations, and how often teams pit under SC/FCY.
+2. **Rival models** (`field.py`): each rival's pace, its stint so far in "energy laps" (a safety-car lap uses about a quarter of a green lap's energy), how far its tank goes (from its own earlier stints this race, shrunk to the prior), and from that its next pit lap with a range.
+3. **SC/FCY probability** (`hazard.py`): the 2023 rate updated with this race (Gamma-Poisson); while one is running, how long it will probably last.
+4. **Rain** (`rain.py`): a forecast ensemble, reissued every 10 min.
+5. **Monte Carlo** (`simulator.py`, `engine.py`): 300 possible futures (SC/FCY, rain, lap-time noise, stint lengths, pit losses) for the next 3 hours. Every class car is simulated lap by lap; our car is simulated once per option ("box this lap", "box in k laps", "stay out to the end of the energy window") with the same random numbers. Outcome = laps of progress minus the share of the next stop still owed. You get the expected gain, an 80% range, the chance it beats the plan and the expected class position, plus a recommendation with its reasons. It is advisory only.
+
+```bash
+cd backend
+uv run python -m app.strategy.evaluate          # back-test on 2024 (~90 s; --quick for ~35 s)
+uv run python -m app.strategy.priors            # optional: re-learn priors from 2023 (~3 s)
+```
+
+Back-test on the unseen 2024 race (priors from 2023 only):
+
+| Check | Result |
+|---|---|
+| Rival next-stop prediction, green until the stop (1461 predictions) | mean error **1.96 laps**, within 1 lap **68%**, range covers 77% (naive "last stop + 12 laps": 2.26 laps) |
+| Rival next-stop prediction, all (incl. SC/FCY in between) | mean error **2.92 laps** (naive 3.98) |
+| SC/FCY count | 8 happened; the 2023 rate predicted 6.6 |
+| Pit loss 2023 vs 2024 (median) | green 69 vs 65 s · SC 60 vs 72 s · FCY 24 vs 21 s |
+| Rain forecast feed, "rain in the next hour" | Brier 0.02 (climatology 0.25, persistence 0.19); synthetic feed, so only a sanity check |
+| "Box this lap?" vs what the real teams did (216 decisions at every SC/FCY and at fixed green moments, 23 cars) | **83% agreement**. Here our car's energy is estimated from timing, because the synthetic energy sensor would leak the real stop. |
+
+In the UI (http://localhost:3000):
+
+1. Start **"Strategy: FCY pit window (#2 Cadillac)"** at 1x (it starts at 3:15). There is a new **Strategy** row: the call (STAY OUT / BOX THIS LAP / BOX EARLY) with confidence and reasons, every option with its outcome range, pit loss now, SC/FCY and rain odds, our energy, rivals with predicted stops, and an outlook chart. The header shows a STRATEGY chip.
+2. At ~3:15: STAY OUT (green: a stop costs ~68 s, 4.9 laps of energy left).
+3. Jump to **3:25:45**, when the real FCY appears: **BOX THIS LAP**, "+29 s vs staying out, better in ~80% of futures", because a stop costs ~24 s under FCY instead of ~68 s.
+4. Jump to ~3:37 (after the stop): a full tank (11.2 laps) and STAY OUT.
+5. In **"Cooling leak meets a safety car"**, jump to 6:42 (real safety car): STAY OUT. #6 has just pitted, so stopping again would throw away most of a tank, and at Le Mans an SC stop costs ~60 s. The engine does not yet know about the cooling leak; combining the two is Phase 5.
+6. Open "Assumptions and data sources" under the options to see everything that was assumed.
+
 ### Scenarios (`backend/app/scenarios/*.json`)
 
 | id | What happens |
@@ -166,6 +204,7 @@ In the UI (http://localhost:3000), start **"Cooling leak meets a safety car"** a
 | `lm24-brake-fr-late` | Front-right brake degradation from 19h |
 | `lm24-hybrid-heat` | ERS battery overheating from 9h |
 | `lm24-sensor-drift` | Sensor drift only (false alarm, no real problem) |
+| `lm24-strategy-fcy` | Healthy #2 Cadillac near the end of a stint when the real FCYs come out at ~3h25 / ~3h34 (strategy demo) |
 
 ### API summary
 
@@ -184,5 +223,7 @@ In the UI (http://localhost:3000), start **"Cooling leak meets a safety car"** a
 | GET | `/api/session/weather?t=&step_s=` | real weather history up to t |
 | GET | `/api/session/health?t=&history=` | predictive maintenance: status, anomaly score, diagnosis, time to failure, contributing sensors, classic comparison, per-lap history |
 | GET | `/api/pm/model` | what the model is: training race, signals, thresholds, learned fault patterns |
+| GET | `/api/session/strategy?t=` | strategy: pit loss now, SC/FCY and rain odds, rival pit predictions, Monte Carlo pit options, recommendation with reasons and assumptions |
+| GET | `/api/strategy/priors` | what the strategy engine learned from 2023 |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |
