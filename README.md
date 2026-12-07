@@ -58,20 +58,31 @@ Repository evaluations report the following prototype results:
 
 - In the cooling-leak scenario, the predictive model warned **1 hour 15 minutes** before the injected failure; a classic threshold alarm warned **11 minutes** before it.
 - The clean 24-hour replay produced **zero false warnings** in the documented evaluation.
-- In a strategy back-test, the â€œbox this lap?â€ recommendation agreed with real team actions in **83% of 216 sampled decisions**. Agreement is a comparison with observed behavior, not proof of optimality.
+- In a strategy back-test, the "box this lap?" recommendation agreed with real team actions in **83% of 216 sampled decisions**. Agreement is a comparison with observed behavior, not proof of optimality.
 - The combined-decision back-test saved all five cars in evaluated fault scenarios, with one extra stop and no technical stop recommendations in no-fault scenarios.
 
-These are replay/back-test findings on the projectâ€™s defined datasets and scenariosâ€”not deployment claims. See the implementation and evaluation commands below to reproduce them.
+These are replay/back-test findings on the project datasets and scenarios, not deployment claims. See the implementation and evaluation commands below to reproduce them.
 
 ## Architecture
 
-```text
-Public race timing + weather â”€â”€â”
-                               â”œâ”€> FastAPI replay and analysis services â”€â”€> Next.js dashboard
-Simulated sensors + scenarios â”˜                 â”‚                         â””â”€> Apex (read-only tools)
-                                                 â”œâ”€ vehicle health model
-                                                 â”œâ”€ strategy simulator
-                                                 â””â”€ combined decision engine
+```mermaid
+flowchart LR
+  real["Public race timing and weather"] --> replay["FastAPI replay and analysis API"]
+  simulated["Simulated sensors and fault scenarios"] --> replay
+  history["2023 historical race data"] --> priors["Strategy priors and race-history retrieval"]
+
+  replay <--> dashboard["Next.js dashboard"]
+  replay --> health["Predictive health model"]
+  replay --> strategy["Strategy simulator"]
+  priors --> strategy
+  replay --> decision["Combined decision engine"]
+  dashboard --> api["Apex API"]
+  api --> agent["Apex race engineer"]
+  agent --> tools["Read-only race tools"]
+  tools --> health
+  tools --> strategy
+  tools --> decision
+  tools --> priors
 ```
 
 | Area | Stack |
