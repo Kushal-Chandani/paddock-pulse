@@ -439,3 +439,21 @@ export interface CombinedDecision {
   health_available: boolean;
   approval: DecisionLogEntry | null;
 }
+
+export interface AgentReadiness {
+  enabled: boolean;
+  model: string;
+}
+
+export interface EngineerSource {
+  id: string;
+  label: string;
+}
+
+export interface EngineerReply {
+  answer: string;
+  sources: EngineerSource[];
+  tools_used: string[];
+  as_of_seconds: number;
+  model: string;
+}

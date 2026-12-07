@@ -20,8 +20,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     # Used from Phase 6 (AI race engineer agent). Not needed for Phase 1.
-    gemini_api_key: str | None = None
-    gemini_model: str = "gemini-2.5-flash"
+    openai_api_key: str | None = None
+    openai_model: str = "gpt-6-luna"
 
     @property
     def raw_dir(self) -> Path:

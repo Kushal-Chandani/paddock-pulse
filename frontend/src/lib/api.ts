@@ -1,6 +1,8 @@
 import type {
   CombinedDecision,
   DecisionLogEntry,
+  AgentReadiness,
+  EngineerReply,
   ChannelSpec,
   HealthAssessment,
   LapSummary,
@@ -74,6 +76,9 @@ export const api = {
   decisionLog: (t: number) => request<DecisionLogEntry[]>(`/api/session/decisions?t=${t}`),
   decideVerdict: (body: { key: string; verdict: "approved" | "rejected"; note?: string; t: number }) =>
     request<DecisionLogEntry>("/api/session/decisions", { method: "POST", body: JSON.stringify(body) }),
+  agentStatus: () => request<AgentReadiness>("/api/agent/status"),
+  askEngineer: (body: { message: string; t: number; history: { role: "user" | "model"; content: string }[] }) =>
+    request<EngineerReply>("/api/session/engineer", { method: "POST", body: JSON.stringify(body) }),
   control: (action: "play" | "pause" | "seek" | "speed", value?: number) =>
     request<SessionStatus>("/api/session/control", {
       method: "POST",

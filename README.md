@@ -4,7 +4,7 @@ An AI race engineer for endurance racing. It combines **predictive maintenance**
 
 ```
 paddock-pulse/
-├── backend/    Python 3.12+ · FastAPI · NumPy/pandas · (Gemini from Phase 6)
+├── backend/    Python 3.12+ · FastAPI · NumPy/pandas · OpenAI race engineer
 └── frontend/   Next.js 16 · React 19 · TypeScript · Tailwind 4
 ```
 
@@ -86,7 +86,7 @@ npm run build
 | 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ✅ done |
 | 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | ✅ done |
 | 5 | Combined decision engine (technical and strategy in one cost model, human approval) | ✅ done |
-| 6 | AI race engineer agent (**Gemini** + tools + retrieval over race history) | |
+| 6 | AI race engineer agent (**OpenAI GPT-6 Luna** + tools + retrieval over race history) | ✅ done |
 | 7 | Learning loop, evaluation, demo polish | |
 
 ### Phase 1: what to check
@@ -208,6 +208,17 @@ Quick back-test on the real 2024 replay: the combined calls saved all 5 cars in 
 
 In the dashboard, start **"Cooling leak meets a safety car"** and inspect **Combined decision** as the race advances. Around 6:15 the engine should recommend repairing at the planned stop, with approval required. Around 7:03, if the car has not been repaired and the planned stop is too late, it should recommend boxing earlier. Review the option cost and failure risk, then approve or reject; the verdict is logged for that session and hidden when seeking to an earlier race time. Healthy and sensor-drift scenarios should follow strategy without an unnecessary technical stop.
 
+### Phase 6: AI race engineer
+
+Copy `backend/.env.example` to `backend/.env`, add your `OPENAI_API_KEY`, and restart the backend. The local `.env` is ignored by Git. The model defaults to `gpt-6-luna`; the key is sent only in the backend's OpenAI Authorization header and is never sent to the browser. The agent uses read-only function tools for live race state, predictive maintenance, pit strategy, combined decisions, and retrieval over prior official timing and learned 2023 strategy priors. Answers include source references. It cannot change the replay or approve a decision.
+
+In the dashboard, start any scenario and ask the **AI race engineer** questions such as “What is happening with our car right now?”, “Should we pit now? Explain the risks.”, or “How have safety-car pit stops compared historically?” The answer is tied to the replay time when submitted. If the key is not configured, the panel explains how to set it. OpenAI is called only when a user submits a question.
+
+```bash
+cd backend
+uv run pytest tests/test_agent.py tests/test_api.py
+```
+
 ### Scenarios (`backend/app/scenarios/*.json`)
 
 | id | What happens |
@@ -244,5 +255,7 @@ In the dashboard, start **"Cooling leak meets a safety car"** and inspect **Comb
 | GET | `/api/session/decision?t=` | combined technical and strategy call with ranked costs and current approval |
 | GET | `/api/session/decisions?t=` | approval/rejection history visible up to race time `t` |
 | POST | `/api/session/decisions` | approve or reject the displayed proposal using its decision key |
+| GET | `/api/agent/status` | OpenAI configuration readiness and model name (never the key) |
+| POST | `/api/session/engineer` | ask OpenAI about the active race; uses read-only live and history tools |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |

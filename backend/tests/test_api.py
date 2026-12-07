@@ -252,3 +252,60 @@ def test_session_decision_and_approval_flow(client):
     assert client.get("/api/session/decisions", params={"t": 3100}).json() == []
     client.delete("/api/session")
     assert client.get("/api/session/decision").status_code == 404
+
+
+def test_engineer_status_never_returns_key_and_missing_key_is_clear(client):
+    from app.api import main as api_main
+
+    settings = api_main.get_settings()
+    settings.openai_api_key = None
+    status = client.get("/api/agent/status").json()
+    assert status == {"enabled": False, "model": settings.openai_model}
+    assert "api_key" not in status and "key" not in status
+    start(client)
+    r = client.post("/api/session/engineer", json={"message": "What is happening?", "t": 100})
+    assert r.status_code == 503 and "OPENAI_API_KEY" in r.json()["detail"]
+    assert client.post("/api/session/engineer", json={"message": ""}).status_code == 422
+
+
+def test_engineer_endpoint_passes_message_snapshot_and_short_history(client, monkeypatch):
+    from app.api import main as api_main
+
+    settings = api_main.get_settings()
+    settings.openai_api_key = "test-key"
+    start(client)
+    seen = {}
+
+    def fake_answer(cfg, session, t, message, history):
+        seen.update(t=t, message=message, history=history, has_session=session is not None)
+        return {
+            "answer": "Car #6 is running.",
+            "sources": [],
+            "tools_used": [],
+            "as_of_seconds": t,
+            "model": cfg.openai_model,
+        }
+
+    monkeypatch.setattr(api_main, "answer_question", fake_answer)
+    r = client.post(
+        "/api/session/engineer",
+        json={
+            "message": "How is the car?",
+            "t": 120,
+            "history": [{"role": "user", "content": "Hi"}],
+        },
+    )
+    assert r.status_code == 200 and r.json()["answer"] == "Car #6 is running."
+    assert seen == {
+        "t": 120,
+        "message": "How is the car?",
+        "history": [{"role": "user", "content": "Hi"}],
+        "has_session": True,
+    }
+    assert (
+        client.post(
+            "/api/session/engineer",
+            json={"message": "x", "history": [{"role": "system", "content": "ignored"}]},
+        ).status_code
+        == 422
+    )

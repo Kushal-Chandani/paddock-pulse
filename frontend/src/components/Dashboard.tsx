@@ -7,6 +7,7 @@ import { ChannelGrid } from "@/components/ChannelGrid";
 import { EventLog } from "@/components/EventLog";
 import { HealthPanel } from "@/components/HealthPanel";
 import { DecisionPanel } from "@/components/DecisionPanel";
+import { EngineerPanel } from "@/components/EngineerPanel";
 import { RaceOutlook, RivalTable, StrategyPanel } from "@/components/StrategyPanel";
 import { RaceTimeline } from "@/components/RaceTimeline";
 import { TimingTower } from "@/components/TimingTower";
@@ -230,6 +231,9 @@ export function Dashboard() {
           {/* ---------------------------------------------------- strategy */}
           <Panel title={`Combined decision - #${focusCar}`}>
             <DecisionPanel decision={combined.decision} busy={combined.busy} onVerdict={combined.submitVerdict} />
+          </Panel>
+          <Panel title={`AI race engineer - #${focusCar}`}>
+            <EngineerPanel key={status.session_id} t={status.t} />
           </Panel>
 
           <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-[1.3fr_1fr_1fr]">

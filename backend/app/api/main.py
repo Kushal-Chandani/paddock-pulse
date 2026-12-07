@@ -15,6 +15,8 @@ from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnec
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.agent.engineer import EngineerError, answer_question
+from app.agent.engineer import status as agent_status
 from app.config import get_settings
 from app.data.catalog import DATASETS
 from app.decision.costs import FAULT_COSTS, assumptions_text
@@ -60,6 +62,17 @@ class VerdictRequest(BaseModel):
     verdict: Literal["approved", "rejected"]
     note: str | None = Field(default=None, max_length=500)
     t: float | None = Field(default=None, ge=0)
+
+
+class AgentTurn(BaseModel):
+    role: Literal["user", "model"]
+    content: str = Field(min_length=1, max_length=2000)
+
+
+class EngineerQuestionRequest(BaseModel):
+    message: str = Field(min_length=1, max_length=2000)
+    t: float | None = Field(default=None, ge=0)
+    history: list[AgentTurn] = Field(default_factory=list, max_length=10)
 
 
 class ControlRequest(BaseModel):
@@ -379,6 +392,31 @@ def session_decision(t: float | None = None) -> dict:
     approves or rejects it (POST /api/session/decisions). Uses only information known at t."""
     s = _session()
     return _decision(s, _t(s, t))
+
+
+@app.get("/api/agent/status")
+def engineer_status() -> dict:
+    """Whether the OpenAI race engineer is configured; never returns the API key."""
+    return agent_status(get_settings())
+
+
+@app.post("/api/session/engineer")
+def ask_engineer(req: EngineerQuestionRequest) -> dict:
+    """Ask OpenAI about the active race using read-only live and historical tools."""
+    s = _session()
+    settings = get_settings()
+    if not settings.openai_api_key:
+        raise HTTPException(503, "OpenAI is not configured. Set OPENAI_API_KEY in backend/.env.")
+    try:
+        return answer_question(
+            settings,
+            s,
+            _t(s, req.t),
+            req.message,
+            [turn.model_dump() for turn in req.history],
+        )
+    except EngineerError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.get("/api/session/decisions")
