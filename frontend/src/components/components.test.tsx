@@ -65,7 +65,7 @@ describe("StandingsTable", () => {
     render(<StandingsTable standings={standings} focusCar="6" classFilter="HYPERCAR" />);
     expect(screen.queryByTestId("row-91")).toBeNull();
     const focus = screen.getByTestId("row-6");
-    expect(focus.className).toContain("bg-sky-900");
+    expect(focus.className).toContain("bg-red-950");
     expect(focus.textContent).toContain("+12.3s");
     expect(focus.textContent).toContain("PIT");
   });

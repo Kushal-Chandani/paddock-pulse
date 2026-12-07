@@ -34,7 +34,7 @@ export function DemoGuide({ onStart }: { onStart: (scenarioId: string, speed: nu
           <p className="mt-2 text-[11px] text-zinc-500">{demo.steps}</p>
           <button
             type="button"
-            className="mt-3 rounded bg-sky-800 px-3 py-1.5 text-xs font-semibold hover:bg-sky-700"
+            className="mt-3 rounded-lg bg-red-800 px-3 py-1.5 text-xs font-semibold transition hover:bg-red-700"
             onClick={() => onStart(demo.id, demo.speed)}
           >
             Start demo at {demo.speed}×

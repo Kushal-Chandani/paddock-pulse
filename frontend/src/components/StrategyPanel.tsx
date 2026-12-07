@@ -85,7 +85,7 @@ export function StrategyPanel({ strategy }: { strategy: StrategyAssessment | nul
                         {o.id !== "plan" && (
                           <>
                             <div
-                              className="absolute top-1 h-1 rounded bg-sky-500/70"
+                              className="absolute top-1 h-1 rounded bg-red-500/75"
                               style={{ left: `${g.left}%`, width: `${g.width}%` }}
                             />
                             <div className="absolute top-0 h-3 w-0.5 bg-white" style={{ left: `${g.mean}%` }} />

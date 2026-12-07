@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CarPanel } from "@/components/CarPanel";
 import { ChannelGrid } from "@/components/ChannelGrid";
@@ -97,12 +98,20 @@ export function Dashboard() {
   const selectedScenario = scenarios.find((s) => s.id === selected);
 
   return (
-    <div className="relative mx-auto min-h-screen w-full max-w-[1600px] space-y-5 overflow-hidden bg-[#080707] p-4 text-zinc-100 sm:p-6">
+    <div className="relative mx-auto min-h-screen w-full max-w-[1600px] space-y-5 overflow-hidden bg-transparent p-4 text-zinc-100 sm:p-6">
       {/* ---------------------------------------------------------- header */}
       <header className="rounded-2xl border border-[#332323] bg-[#0d0b0b] p-4 shadow-[0_20px_70px_rgba(0,0,0,0.35)] sm:p-5">
         <div className="flex flex-wrap items-center gap-3">
         <div className="mr-2">
-          <h1 className="text-lg font-bold leading-tight tracking-wide">PADDOCK <span className="text-red-500">PULSE</span></h1>
+          <Link href="/" aria-label="Paddock Pulse home" className="relative block h-12 w-44 overflow-hidden sm:w-48">
+            <Image
+              src="/PaddockPulse_logo.jfif"
+              alt="Paddock Pulse"
+              fill
+              sizes="(max-width: 640px) 176px, 192px"
+              className="object-cover"
+            />
+          </Link>
           <p className="text-[11px] text-zinc-500">AI race engineer · live dashboard</p>
         </div>
         {status && (
@@ -208,15 +217,30 @@ export function Dashboard() {
             </button>;
           })}
         </nav>
-        <div className="border-b border-[#292020] pb-3">
+        <div className="relative overflow-hidden rounded-2xl border border-[#382323] bg-[linear-gradient(110deg,rgba(60,12,12,0.65),rgba(17,14,14,0.96)_55%)] px-5 py-5 sm:px-7">
+          <span aria-hidden="true" className="pointer-events-none absolute -right-2 -top-8 select-none text-[8rem] font-black italic leading-none tracking-tighter text-red-500/[0.06] sm:text-[10rem]">24H</span>
           <p className="text-[9px] font-bold uppercase tracking-[0.24em] text-red-400">{info.focus_car.team} · #{focusCar}</p>
-          <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">{SECTIONS.find((s) => s.id === activeSection)?.label}</h2>
-          <p className="mt-1 text-xs text-zinc-500">{SECTIONS.find((s) => s.id === activeSection)?.detail}</p>
+          <h2 className="relative mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">{SECTIONS.find((s) => s.id === activeSection)?.label}</h2>
+          <p className="relative mt-1 text-xs text-zinc-400">{SECTIONS.find((s) => s.id === activeSection)?.detail}</p>
         </div>
       </>}
 
       {error && <div className="rounded border border-red-600 bg-red-950 p-2 text-sm">{error}</div>}
       {combined.error && <div className="rounded border border-amber-700 bg-amber-950 p-2 text-sm" role="alert">{combined.error}</div>}
+
+      {!status && !error && (
+        <>
+        <section className="relative overflow-hidden rounded-2xl border border-[#382323] bg-[linear-gradient(115deg,rgba(74,14,14,0.68),rgba(17,14,14,0.96)_58%)] px-6 py-9 sm:px-10 sm:py-12">
+          <span aria-hidden="true" className="pointer-events-none absolute -right-4 -top-10 select-none text-[10rem] font-black italic leading-none tracking-tighter text-red-500/[0.07] sm:text-[15rem]">24H</span>
+          <div className="relative max-w-2xl">
+            <p className="text-[10px] font-bold uppercase tracking-[0.3em] text-red-400">Endurance racing · live intelligence</p>
+            <h2 className="mt-3 text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">Every lap tells a story.<br /><span className="text-zinc-400">Find the next one.</span></h2>
+            <p className="mt-4 max-w-xl text-sm leading-6 text-zinc-400">Explore real Le Mans timing with predictive car health, race strategy, and an AI engineer grounded in the replay.</p>
+            <div className="mt-6 flex flex-wrap gap-2 text-[9px] font-bold uppercase tracking-[0.16em] text-zinc-300"><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">24 hour replay</span><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">Live telemetry</span><span className="rounded-full border border-[#613131] bg-black/20 px-3 py-1.5">Strategy room</span></div>
+          </div>
+        </section>
+        </>
+      )}
 
       {!status && !error && (
         <Panel title="Guided demos">

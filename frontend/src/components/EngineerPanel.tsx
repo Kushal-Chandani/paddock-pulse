@@ -135,7 +135,7 @@ export function EngineerPanel({ t }: { t: number }) {
           onChange={(event) => setInput(event.target.value)}
           disabled={!readiness?.enabled || busy}
         />
-        <button type="submit" disabled={!readiness?.enabled || busy || !input.trim()} className="rounded bg-sky-700 px-4 py-2 text-sm font-semibold disabled:opacity-40">
+        <button type="submit" disabled={!readiness?.enabled || busy || !input.trim()} className="rounded-lg bg-red-700 px-4 py-2 text-sm font-semibold transition hover:bg-red-600 disabled:opacity-40">
           {busy ? "Asking…" : "Ask"}
         </button>
       </form>

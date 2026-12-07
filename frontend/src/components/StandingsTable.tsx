@@ -33,7 +33,7 @@ export function StandingsTable({
               key={s.car}
               data-testid={`row-${s.car}`}
               className={`border-t border-zinc-800 ${
-                s.car === focusCar ? "bg-sky-900/50 font-semibold" : ""
+                s.car === focusCar ? "bg-red-950/60 font-semibold" : ""
               } ${s.status === "retired" ? "text-zinc-500" : ""}`}
             >
               <td className="px-1 py-0.5 tabular-nums">
