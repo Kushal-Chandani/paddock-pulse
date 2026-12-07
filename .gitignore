@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Paddock Pulse
+backend/data/raw/
+backend/data/processed/

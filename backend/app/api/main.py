@@ -1,0 +1,259 @@
+"""FastAPI application: REST endpoints + WebSocket live stream.
+
+Run (from backend/):  uv run uvicorn app.api.main:app --reload --port 8000
+Docs:                 http://localhost:8000/docs
+"""
+
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from app.config import get_settings
+from app.data.catalog import DATASETS
+from app.sim.channels import channel_catalog
+from app.sim.engine import DatasetNotAvailable, RaceSimulator
+from app.sim.faults import FAULT_TYPES
+from app.sim.scenario import load_scenarios
+
+from .session import SessionManager, SimulationSession, compact_race_state
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    app.state.settings = settings
+    app.state.scenarios = load_scenarios(settings.scenarios_dir)
+    app.state.sessions = SessionManager()
+    yield
+
+
+app = FastAPI(title="Paddock Pulse API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+# ------------------------------------------------------------------ models
+class StartSessionRequest(BaseModel):
+    scenario_id: str
+    speed: float = Field(default=10.0, gt=0, le=3600)
+    start_at_s: float | None = Field(default=None, ge=0)
+    autoplay: bool = True
+
+
+class ControlRequest(BaseModel):
+    action: Literal["play", "pause", "seek", "speed"]
+    value: float | None = None
+
+
+# ----------------------------------------------------------------- helpers
+def _session() -> SimulationSession:
+    s = app.state.sessions.current
+    if s is None:
+        raise HTTPException(404, "No active session. POST /api/session first.")
+    return s
+
+
+def _t(session: SimulationSession, t: float | None) -> float:
+    if t is None:
+        return session.clock.now()
+    if t < 0 or t > session.sim.duration:
+        raise HTTPException(422, f"t must be within [0, {session.sim.duration:.0f}]")
+    return t
+
+
+# -------------------------------------------------------------- endpoints
+@app.get("/api/health")
+def health() -> dict:
+    settings = app.state.settings
+    return {
+        "status": "ok",
+        "datasets_ready": {d.id: d.is_downloaded(settings.raw_dir) for d in DATASETS.values()},
+        "session_active": app.state.sessions.current is not None,
+    }
+
+
+@app.get("/api/datasets")
+def datasets() -> list[dict]:
+    raw = app.state.settings.raw_dir
+    return [
+        {
+            "id": d.id,
+            "name": d.name,
+            "description": d.description,
+            "year": d.year,
+            "series": d.series,
+            "downloaded": d.is_downloaded(raw),
+            "source_urls": [d.url(f) for f in d.files],
+        }
+        for d in DATASETS.values()
+    ]
+
+
+@app.get("/api/scenarios")
+def scenarios() -> list[dict]:
+    return [s.model_dump() for s in app.state.scenarios.values()]
+
+
+@app.get("/api/channels")
+def channels() -> list[dict]:
+    return channel_catalog()
+
+
+@app.get("/api/fault-types")
+def fault_types() -> list[dict]:
+    return [
+        {
+            "id": f.id,
+            "component": f.component,
+            "description": f.description,
+            "channels": list(f.effects),
+            "causes_failure": f.causes_failure,
+            "failure_mode": f.failure_mode,
+        }
+        for f in FAULT_TYPES.values()
+    ]
+
+
+@app.post("/api/session")
+def start_session(req: StartSessionRequest) -> dict:
+    scenario = app.state.scenarios.get(req.scenario_id)
+    if scenario is None:
+        raise HTTPException(404, f"Unknown scenario '{req.scenario_id}'")
+    try:
+        sim = RaceSimulator(scenario, raw_dir=app.state.settings.raw_dir)
+    except DatasetNotAvailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if req.start_at_s is not None and req.start_at_s > sim.duration:
+        raise HTTPException(422, "start_at_s is after the end of the race")
+    session = app.state.sessions.start(sim, req.speed, req.start_at_s, req.autoplay)
+    return {**session.status(), "info": sim.info()}
+
+
+@app.get("/api/session")
+def session_status() -> dict:
+    s = _session()
+    return {**s.status(), "info": s.sim.info()}
+
+
+@app.delete("/api/session")
+def stop_session() -> dict:
+    app.state.sessions.stop()
+    return {"stopped": True}
+
+
+@app.post("/api/session/control")
+def control(req: ControlRequest) -> dict:
+    s = _session()
+    if req.action == "seek" and req.value is not None and not (0 <= req.value <= s.sim.duration):
+        raise HTTPException(422, "seek value outside race duration")
+    try:
+        return s.control(req.action, req.value)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/api/session/frame")
+def frame(t: float | None = None) -> dict:
+    s = _session()
+    return s.sim.frame_at(_t(s, t))
+
+
+@app.get("/api/session/race")
+def race(t: float | None = None, cls: str | None = Query(default=None, alias="class")) -> dict:
+    s = _session()
+    return compact_race_state(s.sim.race_state(_t(s, t), cls=cls))
+
+
+@app.get("/api/session/events")
+def events(
+    t0: float = 0.0, t1: float | None = None, scope: Literal["focus", "all"] = "focus"
+) -> list[dict]:
+    s = _session()
+    return s.sim.events_between(t0, _t(s, t1), scope=scope)
+
+
+@app.get("/api/session/telemetry")
+def telemetry(
+    t0: float, t1: float, dt: float = Query(default=1.0, gt=0), channels: str | None = None
+) -> dict:
+    """Historical samples for charts. Max 5000 points per request."""
+    s = _session()
+    if t1 <= t0:
+        raise HTTPException(422, "t1 must be greater than t0")
+    if (t1 - t0) / dt > 5000:
+        raise HTTPException(422, "Too many points (max 5000); increase dt")
+    df = s.sim.car.frames_range(_t(s, t0), _t(s, t1), dt)
+    cols = ["t", "lap", "status"] + (
+        [c for c in channels.split(",") if c in df.columns]
+        if channels
+        else [c for c in df.columns if c not in ("t", "lap", "status", "in_pit")]
+    )
+    return {"columns": cols, "rows": df[cols].values.tolist()}
+
+
+@app.get("/api/session/truth")
+def truth(t: float | None = None) -> dict:
+    """Hidden fault ground truth - for debugging and model evaluation, not for the UI."""
+    s = _session()
+    tt = _t(s, t)
+    return {"t": tt, "faults": s.sim.truth_at(tt)}
+
+
+# -------------------------------------------------------------- websocket
+@app.websocket("/ws/stream")
+async def stream(
+    ws: WebSocket,
+    hz: float = 10.0,
+    scope: str = "focus",
+    standings_every_s: float = 1.0,
+    truth: bool = False,
+):
+    """Push live ticks: telemetry frame + new events (+ standings every `standings_every_s`)."""
+    await ws.accept()
+    hz = min(max(hz, 0.5), 30.0)
+    session_id = None
+    last_t = None
+    last_standings = 0.0
+    loop = asyncio.get_running_loop()
+    try:
+        while True:
+            s = app.state.sessions.current
+            if s is None:
+                await ws.send_json({"type": "idle"})
+                session_id = None
+                await asyncio.sleep(1.0)
+                continue
+            if s.id != session_id:
+                session_id, last_t, last_standings = s.id, None, 0.0
+                await ws.send_json({"type": "session", **s.status(), "info": s.sim.info()})
+            t = s.clock.now()
+            if last_t is None or t < last_t:
+                evs = []  # first tick or rewound - don't replay history
+            else:
+                evs = s.sim.events_between(last_t, t, scope=scope)
+            msg = {"type": "tick", **s.status(), "frame": s.sim.frame_at(t), "events": evs}
+            now = loop.time()
+            if (
+                now - last_standings >= standings_every_s
+                or last_t is None
+                or (last_t is not None and t < last_t)
+            ):
+                msg["race"] = compact_race_state(s.sim.race_state(t))
+                last_standings = now
+            if truth:
+                msg["truth"] = s.sim.truth_at(t)
+            last_t = t
+            await ws.send_json(msg)
+            await asyncio.sleep(1.0 / hz)
+    except WebSocketDisconnect:
+        return

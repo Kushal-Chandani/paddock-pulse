@@ -1,0 +1,136 @@
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def client(api_env):
+    from app.api.main import app
+
+    with TestClient(app) as c:
+        yield c
+
+
+def start(client, scenario="mini-clean", **kw):
+    r = client.post("/api/session", json={"scenario_id": scenario, "autoplay": False, **kw})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_health_and_catalogs(client):
+    h = client.get("/api/health").json()
+    assert h["status"] == "ok" and h["datasets_ready"]["wec-2024-le-mans-race"] is True
+    assert {s["id"] for s in client.get("/api/scenarios").json()} == {
+        "mini-clean",
+        "mini-cooling",
+        "mini-drift",
+    }
+    chans = client.get("/api/channels").json()
+    assert any(c["name"] == "coolant_temp_c" and c["alarm_high"] for c in chans)
+    ds = client.get("/api/datasets").json()
+    assert ds[0]["source_urls"][0].startswith("https://raw.githubusercontent.com/")
+    assert len(client.get("/api/fault-types").json()) >= 5
+
+
+def test_no_session_404(client):
+    client.delete("/api/session")
+    assert client.get("/api/session").status_code == 404
+    assert client.get("/api/session/frame").status_code == 404
+
+
+def test_start_unknown_scenario(client):
+    assert client.post("/api/session", json={"scenario_id": "nope"}).status_code == 404
+
+
+def test_start_and_query(client):
+    s = start(client, "mini-cooling")
+    assert s["t"] == 1000 and s["playing"] is False
+    assert s["info"]["focus_car"]["car"] == "6"
+    assert s["info"]["flag_periods"][0]["flag"] == "GF"
+
+    f = client.get("/api/session/frame").json()
+    assert f["t"] == 1000 and "coolant_temp_c" in f["channels"]
+    f2 = client.get("/api/session/frame", params={"t": 3000}).json()
+    assert f2["t"] == 3000
+    assert client.get("/api/session/frame", params={"t": -1}).status_code == 422
+
+    race = client.get("/api/session/race", params={"t": 1500}).json()
+    assert race["focus"]["car"] == "6" and len(race["standings"]) == 3
+    assert set(race["standings"][0]) >= {"position", "car", "laps", "gap_to_class_leader"}
+    hyper = client.get("/api/session/race", params={"t": 1500, "class": "HYPERCAR"}).json()
+    assert len(hyper["standings"]) == 2
+
+    ev = client.get("/api/session/events", params={"t0": 0, "t1": 5000}).json()
+    assert any(e["type"] == "pit_in" for e in ev)
+
+    tel = client.get(
+        "/api/session/telemetry",
+        params={"t0": 1000, "t1": 1100, "dt": 10, "channels": "speed_kph,coolant_temp_c,bogus"},
+    ).json()
+    assert tel["columns"] == ["t", "lap", "status", "speed_kph", "coolant_temp_c"]
+    assert len(tel["rows"]) == 11
+    assert (
+        client.get("/api/session/telemetry", params={"t0": 0, "t1": 6000, "dt": 0.5}).status_code
+        == 422
+    )
+
+    truth = client.get("/api/session/truth", params={"t": 3000}).json()
+    assert truth["faults"][0]["type"] == "cooling_leak" and truth["faults"][0]["active"]
+
+
+def test_controls(client):
+    start(client)
+    assert (
+        client.post("/api/session/control", json={"action": "seek", "value": 500}).json()["t"]
+        == 500
+    )
+    r = client.post("/api/session/control", json={"action": "speed", "value": 60}).json()
+    assert r["speed"] == 60
+    assert client.post("/api/session/control", json={"action": "play"}).json()["playing"]
+    assert not client.post("/api/session/control", json={"action": "pause"}).json()["playing"]
+    assert (
+        client.post("/api/session/control", json={"action": "speed", "value": 0}).status_code == 422
+    )
+    assert client.post("/api/session/control", json={"action": "seek"}).status_code == 422
+    assert (
+        client.post("/api/session/control", json={"action": "seek", "value": 1e9}).status_code
+        == 422
+    )
+    assert client.post("/api/session/control", json={"action": "explode"}).status_code == 422
+
+
+def test_websocket_stream(client):
+    start(client, "mini-cooling", speed=600)
+    client.post("/api/session/control", json={"action": "play"})
+    with client.websocket_connect("/ws/stream?hz=20&truth=true") as ws:
+        first = ws.receive_json()
+        assert first["type"] == "session" and first["scenario_id"] == "mini-cooling"
+        tick = ws.receive_json()
+        assert tick["type"] == "tick"
+        assert "channels" in tick["frame"] and "race" in tick and tick["truth"]
+        ts = [tick["t"]]
+        got_events = False
+        for _ in range(15):
+            m = ws.receive_json()
+            ts.append(m["t"])
+            got_events |= bool(m["events"])
+        assert ts == sorted(ts) and ts[-1] > ts[0]  # time advances while playing
+
+
+def test_websocket_idle_without_session(client):
+    client.delete("/api/session")
+    with client.websocket_connect("/ws/stream") as ws:
+        assert ws.receive_json()["type"] == "idle"
+
+
+def test_dataset_missing_gives_409(client, monkeypatch, tmp_path):
+    from app.config import get_settings
+    from app.sim import engine
+
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    engine._cached_race.cache_clear()
+    from app.api.main import app
+
+    app.state.settings = get_settings()
+    r = client.post("/api/session", json={"scenario_id": "mini-clean"})
+    assert r.status_code == 409 and "app.data.fetch" in r.json()["detail"]
