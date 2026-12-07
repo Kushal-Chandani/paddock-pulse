@@ -84,7 +84,7 @@ def test_openai_tool_loop_returns_cited_answer_and_keeps_key_in_header_only(tmp_
                         "type": "function_call",
                         "call_id": "call_1",
                         "name": "get_race_state",
-                        "arguments": '{"as_of_seconds":120.0}',
+                        "arguments": "{}",
                     }
                 ),
             )
@@ -118,6 +118,7 @@ def test_openai_tool_loop_returns_cited_answer_and_keeps_key_in_header_only(tmp_
     assert seen[0].headers["authorization"] == "Bearer test-key"
     assert "test-key" not in str(seen[0].url)
     assert b'"model":"gpt-6-luna"' in seen[0].read()
+    assert b"Current replay time: 00:02:00 (120.000 seconds)" in seen[0].read()
     assert "test-key" not in result["answer"]
     assert result["tools_used"] == ["get_race_state"]
     assert result["sources"] == [{"id": "live:race_state", "label": "Le Mans mini replay"}]

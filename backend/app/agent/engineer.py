@@ -36,10 +36,10 @@ def _time_parameter() -> dict:
         "properties": {
             "as_of_seconds": {
                 "type": "number",
-                "description": "Must equal the replay time supplied with the question.",
+                "description": "Optional. The server already uses the current replay time for this question.",
             }
         },
-        "required": ["as_of_seconds"],
+        "required": [],
     }
 
 
@@ -158,6 +158,8 @@ def _compact_live(session: SimulationSession, t: float) -> dict:
 
 def _validate_time(args: dict, t: float) -> None:
     value = args.get("as_of_seconds")
+    if value is None:
+        return
     if (
         not isinstance(value, (int, float))
         or isinstance(value, bool)
@@ -220,7 +222,13 @@ def answer_question(
         if turn.get("role") in ("user", "model") and isinstance(turn.get("content"), str):
             role = "assistant" if turn["role"] == "model" else "user"
             inputs.append({"role": role, "content": turn["content"][:2000]})
-    inputs.append({"role": "user", "content": message})
+    race_clock = f"{int(t // 3600):02d}:{int(t % 3600 // 60):02d}:{int(t % 60):02d}"
+    current_question = (
+        f"Current replay time: {race_clock} ({t:.3f} seconds). "
+        "Use this time for all live race tools.\n\n"
+        f"Question: {message}"
+    )
+    inputs.append({"role": "user", "content": current_question})
     body = {
         "model": settings.openai_model,
         "store": False,
