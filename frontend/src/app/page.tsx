@@ -1,5 +1,5 @@
-import { SimConsole } from "@/components/SimConsole";
+import { Dashboard } from "@/components/Dashboard";
 
 export default function Home() {
-  return <SimConsole />;
+  return <Dashboard />;
 }

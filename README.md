@@ -15,6 +15,8 @@ paddock-pulse/
 | Every lap of every car (62 cars, 24h): lap and sector times, pit stops, drivers, flags (green / safety car / FCY) | FIA WEC official timing (Al Kamel Systems), via the open [MotorsportDB](https://github.com/tobi/imsa_data) CSVs | ✅ real |
 | Trackside weather (air and track temperature, humidity, wind, rain intensity) | same | ✅ real |
 | Final classification and retirements | same | ✅ real |
+| Circuit layout (13,627 m centre-line), corner names, pit lane | [OpenStreetMap relation 2126739](https://www.openstreetmap.org/relation/2126739), © OpenStreetMap contributors, ODbL | ✅ real (stored in `backend/app/tracks/le-mans.json`) |
+| Reference speed profile (where the car brakes and how fast it corners) | computed from the real track curvature with a simple lap-time simulation | 🔧 derived from real geometry |
 | On-board sensors of "our" car: temperatures, pressures, vibration, tyres, brakes, ERS, energy | **simulated**; teams never publish this | 🔧 synthetic, driven by the real laps/stints/weather |
 | Faults (cooling leak, gearbox wear, …) | injected by scenarios, with hidden ground truth | 🔧 synthetic |
 
@@ -57,14 +59,14 @@ Open http://localhost:3000, pick a scenario and press **Start scenario**.
 ```bash
 # backend: all tests (unit + real-data checks), lint
 cd backend
-uv run pytest                          # 79 tests
+uv run pytest                          # 106 tests
 uv run pytest --cov=app                # with coverage report
 uv run pytest -m "not realdata"        # only fast unit tests (no download needed)
 uv run ruff check . && uv run ruff format --check .
 
 # frontend: unit/component tests, types, lint, production build
 cd frontend
-npm test
+npm test                               # 43 tests
 npm run typecheck
 npm run lint
 npm run build
@@ -77,8 +79,8 @@ npm run build
 | # | Phase | Status |
 |---|---|---|
 | 1 | Real-data race replay + car/sensor simulator + fault injection + live API + console | ✅ done |
-| 2 | Live dashboard (charts, timing tower, track map, weather) | ⏳ next |
-| 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | |
+| 2 | Live dashboard (charts, timing tower, track map, weather) | ✅ done |
+| 3 | Predictive maintenance (multivariate anomaly detection, fault classification, time-to-failure) | ⏳ next |
 | 4 | Strategy engine (rival models, safety-car/rain probability, Monte Carlo) | |
 | 5 | Combined decision engine (technical and strategy in one cost model, human approval) | |
 | 6 | AI race engineer agent (**Gemini** + tools + retrieval over race history) | |
@@ -96,6 +98,25 @@ npm run build
    - At **07:30:00** the car fails: status FAILED and it drops out of the standings.
    - Tick **"show hidden fault truth"** to see the real fault progress. Phases 3–6 never get to see this.
 4. Try **"False alarm: coolant sensor drift"**. Only coolant temperature moves; pressure and vibration stay normal.
+
+### Phase 2: what to check
+
+Open http://localhost:3000 (the Phase 1 console is still at `/console`). Start **"Cooling leak meets a safety car"** at 120x.
+
+1. **Race timeline** (top bar): safety-car and FCY periods, rain and our pit stops appear **only once they have happened**. Click anywhere on it to jump in time.
+2. **Track map**: the real Circuit de la Sarthe with named corners. All 62 cars are placed from real timing, coloured by class, with #6 highlighted. Cars in the pits are listed underneath. Jump to ~6:45: the map gets a yellow **SAFETY CAR** border and you can see the field bunch up behind the safety cars.
+3. **Car panel**: driver, class position, gap ahead, last lap, speed/gear/RPM/ERS, energy and tyre bars, and a four-corner tyre/brake view with threshold colouring.
+4. **Timing tower**: class tabs, gaps, intervals, last lap, pit count, PIT and RETIRED status.
+5. **Live charts**:
+   - Live trace (speed, throttle and brake over the last 2 minutes; use 1–10x to see a lap's detail).
+   - Three 45-minute trend charts; pick any group from each chart's dropdown.
+   - Lap times of #6 against the class leader and the cars ahead and behind (green laps only; outliers above 107% removed).
+   - Per-lap sensor trend with warn/alarm lines.
+   - Real weather history.
+6. In the cooling scenario, set the per-lap trend to **Coolant pressure**. The decline is visible from about lap 95. The classic threshold alarms in "System health" only turn red at ~7:27, three minutes before the failure at 7:30. Closing that gap is Phase 3's job.
+7. Seek backwards and forwards. The charts refill from history and nothing from the future appears.
+
+To rebuild the track geometry from OpenStreetMap (not normally needed): `uv run python -m app.data.track_geometry`
 
 ### Scenarios (`backend/app/scenarios/*.json`)
 
@@ -120,5 +141,9 @@ npm run build
 | GET | `/api/session/race?t=&class=` | standings, flag, weather |
 | GET | `/api/session/events?t0=&t1=&scope=focus\|all` | race events |
 | GET | `/api/session/telemetry?t0=&t1=&dt=&channels=` | history for charts |
+| GET | `/api/session/track` | circuit centre-line, corner names, sectors, pit lane |
+| GET | `/api/session/laps?t=` | #focus completed laps: sectors, stint, tyres, per-lap sensor summary |
+| GET | `/api/session/laptimes?t=&class=` | lap times of all cars (or one class) |
+| GET | `/api/session/weather?t=&step_s=` | real weather history up to t |
 | GET | `/api/session/truth?t=` | hidden fault ground truth (debug) |
 | WS | `/ws/stream?hz=10&truth=false` | live ticks: frame + events (+ standings every 1 s) |

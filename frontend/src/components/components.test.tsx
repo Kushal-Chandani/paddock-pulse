@@ -51,6 +51,7 @@ const row = (car: string, cls: string, pos: number, extra: Partial<Standing> = {
   driver: "D",
   stint_laps: 4,
   lap_progress: 0.3,
+  track_distance_m: 1000,
   ...extra,
 });
 

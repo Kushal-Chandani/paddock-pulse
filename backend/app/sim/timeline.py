@@ -213,6 +213,7 @@ class RaceTimeline:
                 "status": status,
                 "in_pit": False,
                 "lap_progress": 0.0,
+                "track_progress": 0.0,
                 "last_lap_s": float(last["lap_time_s"]),
                 "last_cross_s": float(last["elapsed_s"]),
                 "driver": last["driver_name"],
@@ -234,6 +235,14 @@ class RaceTimeline:
             "status": "running",
             "in_pit": in_pit,
             "lap_progress": float(np.clip(since / max(cur["lap_time_s"], 1e-6), 0, 1)),
+            # fraction of the lap driven on track (time spent in the pit lane excluded)
+            "track_progress": float(
+                np.clip(
+                    (since - cur["pit_time_s"]) / max(cur["lap_time_s"] - cur["pit_time_s"], 1e-6),
+                    0,
+                    1,
+                )
+            ),
             "last_lap_s": float(prev["lap_time_s"]) if prev is not None else None,
             "last_cross_s": float(prev["elapsed_s"]) if prev is not None else 0.0,
             "driver": cur["driver_name"],
@@ -262,7 +271,7 @@ class RaceTimeline:
         for c in self.cars:
             if c in frozen and t >= frozen[c]:
                 s = self.car_state(c, frozen[c])
-                s.update(status="retired", in_pit=False, lap_progress=0.0)
+                s.update(status="retired", in_pit=False, lap_progress=0.0, track_progress=0.0)
                 states.append(s)
             else:
                 states.append(self.car_state(c, t))
@@ -282,6 +291,10 @@ class RaceTimeline:
             s["position"] = i
             class_pos[s["class"]] = class_pos.get(s["class"], 0) + 1
             s["class_position"] = class_pos[s["class"]]
+            if s["status"] == "retired":
+                # a stopped car has no meaningful time gap; it is just classified by laps
+                s["gap_to_class_leader"] = s["interval"] = s["gap_to_leader"] = None
+                continue
             leader = leaders.setdefault(s["class"], s)
             s["gap_to_class_leader"] = self._gap(leader, s)
             s["interval"] = (
@@ -304,6 +317,9 @@ class RaceTimeline:
         if ahead_done - k >= 1:
             return {"laps": int(ahead_done - k)}
         idx = np.flatnonzero(ahead_track.laps["lap"].to_numpy() == k)
-        if len(idx) == 0:
-            return {"laps": int(ahead["laps"] - k)}
-        return {"seconds": round(car["last_cross_s"] - float(ahead_track.end[idx[0]]), 3)}
+        secs = car["last_cross_s"] - float(ahead_track.end[idx[0]]) if len(idx) else float("nan")
+        if not secs >= 0:
+            # the car ahead completed lap k *after* us (e.g. we have since stopped in the
+            # garage) or never did: they are ahead on laps, so show the lap difference
+            return {"laps": max(int(ahead["laps"] - k), 1)}
+        return {"seconds": round(secs, 3)}

@@ -8,7 +8,9 @@ with what actually happened on each lap.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -86,6 +88,11 @@ class TrackProfile:
     sector_bounds_m: tuple[float, float]
     pit_speed_limit_kph: float
     braking_zones: list[tuple[float, float]] = field(default_factory=list)  # (dist, intensity)
+    x: np.ndarray | None = None  # centre-line coordinates (m) at each sample, if geometry known
+    y: np.ndarray | None = None
+    labels: list[dict] = field(default_factory=list)  # named corners {name, dist_m}
+    pit_lane: list[list[list[float]]] = field(default_factory=list)
+    geometry_source: str | None = None
 
     @property
     def ref_lap_time(self) -> float:
@@ -103,6 +110,12 @@ class TrackProfile:
 
     def dist_at_ref_time(self, t: float) -> float:
         return float(np.interp(t, self.cum_time, self.dist))
+
+    def xy_at(self, d: float) -> tuple[float, float] | None:
+        if self.x is None or self.y is None:
+            return None
+        d = float(d) % self.length_m
+        return float(np.interp(d, self.dist, self.x)), float(np.interp(d, self.dist, self.y))
 
     def sample(self, d: float) -> dict[str, float]:
         d = float(np.clip(d, 0.0, self.length_m))
@@ -128,16 +141,97 @@ def rpm_for(speed_kph: float, gear: int) -> float:
     return float(np.clip(speed_kph / top * MAX_RPM, MIN_RPM if speed_kph > 5 else 1800, MAX_RPM))
 
 
+GEOMETRY_DIR = Path(__file__).resolve().parent.parent / "tracks"
+G = 9.81
+
+
+def load_geometry(track_id: str) -> dict | None:
+    path = GEOMETRY_DIR / f"{track_id}.json"
+    if not path.exists():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _gauss_smooth_wrap(a: np.ndarray, sigma: float) -> np.ndarray:
+    w = max(int(3 * sigma), 1)
+    k = np.exp(-0.5 * (np.arange(-w, w + 1) / sigma) ** 2)
+    k /= k.sum()
+    return np.convolve(np.concatenate([a[-w:], a, a[:w]]), k, mode="valid")
+
+
+def curvature(x: np.ndarray, y: np.ndarray, h: int = 4) -> np.ndarray:
+    """Curvature (1/m) of a closed, evenly sampled polyline via circumscribed circles."""
+    p0 = np.stack([np.roll(x, h), np.roll(y, h)], 1)
+    p1 = np.stack([x, y], 1)
+    p2 = np.stack([np.roll(x, -h), np.roll(y, -h)], 1)
+    a = np.linalg.norm(p1 - p0, axis=1)
+    b = np.linalg.norm(p2 - p1, axis=1)
+    c = np.linalg.norm(p2 - p0, axis=1)
+    cross = np.abs((p1 - p0)[:, 0] * (p2 - p0)[:, 1] - (p1 - p0)[:, 1] * (p2 - p0)[:, 0])
+    return 2 * cross / np.maximum(a * b * c, 1e-9)
+
+
+def physics_speed_profile(kappa: np.ndarray, step: float, vmax_ms: float = 95.0) -> np.ndarray:
+    """Quasi-steady-state lap simulation for a Hypercar-like car.
+
+    Cornering: v^2 * kappa <= g * (1.5 + 2.0 * (v / 83)^2)   (mechanical grip + downforce)
+    Accel:     min(9, P/m / v) - drag                          (~520 kW, ~1030 kg)
+    Braking:   14 + 0.0025 v^2 m/s^2                           (aero-assisted, ~3.5 g at 300)
+    """
+    den = kappa - 2.0 * G / 83.0**2
+    v = np.where(den > 0, np.sqrt(1.5 * G / np.maximum(den, 1e-12)), vmax_ms)
+    v = np.minimum(v, vmax_ms)
+    n = len(v)
+    for _ in range(2):  # two laps so the wrap-around converges
+        for i in range(1, 2 * n):
+            j, k = i % n, (i - 1) % n
+            acc = min(9.0, 520.0 / max(v[k], 1.0)) - 0.00035 * v[k] ** 2
+            v[j] = min(v[j], np.sqrt(v[k] ** 2 + 2 * max(acc, 0.0) * step))
+        for i in range(2 * n - 1, 0, -1):
+            j, k = (i - 1) % n, i % n
+            dec = 14.0 + 0.0025 * v[k] ** 2
+            v[j] = min(v[j], np.sqrt(v[k] ** 2 + 2 * dec * step))
+    return v
+
+
 def build_track(track_id: str = "le-mans", step_m: float = 10.0) -> TrackProfile:
     spec = TRACKS[track_id]
-    kp = np.array(spec["keypoints"], dtype=float)
     length = float(spec["length_m"])
     dist = np.arange(0.0, length + step_m / 2, step_m)
     dist[-1] = length
-    # Smooth the piecewise-linear profile a little so accelerations look physical.
-    speed = np.interp(dist, kp[:, 0], kp[:, 1])
-    kernel = np.ones(5) / 5
-    speed = np.convolve(np.pad(speed, 2, mode="wrap"), kernel, mode="valid")
+    geo = load_geometry(track_id)
+    x = y = None
+    labels: list[dict] = []
+    pit_lane: list = []
+    source = None
+
+    if geo is not None:
+        c = np.asarray(geo["centerline"], dtype=float)
+        seg = np.hypot(*np.diff(c, axis=0).T)
+        cum = np.concatenate([[0.0], np.cumsum(seg)])
+        scale = length / cum[-1]  # match the official length exactly
+        cum *= scale
+        fine = 5.0
+        s_f = np.arange(0.0, length, fine)
+        xf = _gauss_smooth_wrap(np.interp(s_f, cum, c[:, 0]), 4)
+        yf = _gauss_smooth_wrap(np.interp(s_f, cum, c[:, 1]), 4)
+        kappa = _gauss_smooth_wrap(curvature(xf, yf), 2)
+        v = physics_speed_profile(kappa, fine)
+        s_wrap = np.append(s_f, length)
+        speed = np.interp(dist, s_wrap, np.append(v, v[0])) * 3.6
+        x = np.interp(dist, cum, c[:, 0])
+        y = np.interp(dist, cum, c[:, 1])
+        labels = [
+            {"name": lb["name"], "dist_m": round(lb["dist_m"] * scale, 1)}
+            for lb in geo.get("labels", [])
+        ]
+        pit_lane = geo.get("pit_lane", [])
+        source = f"{geo.get('source')} - {geo.get('attribution')}"
+    else:
+        kp = np.array(spec["keypoints"], dtype=float)
+        speed = np.interp(dist, kp[:, 0], kp[:, 1])
+        kernel = np.ones(5) / 5
+        speed = np.convolve(np.pad(speed, 2, mode="wrap"), kernel, mode="valid")
     speed_ms = speed / 3.6
 
     dt = np.diff(dist) / ((speed_ms[1:] + speed_ms[:-1]) / 2)
@@ -156,8 +250,8 @@ def build_track(track_id: str = "le-mans", step_m: float = 10.0) -> TrackProfile
     sm = np.empty_like(throttle)
     acc = float(throttle.mean())
     for _ in range(2):  # two passes so the start of the lap is "warmed up"
-        for i, v in enumerate(throttle):
-            acc += alpha * (v - acc)
+        for i, v_ in enumerate(throttle):
+            acc += alpha * (v_ - acc)
             sm[i] = acc
 
     # Braking zones: local maxima of brake intensity.
@@ -191,4 +285,9 @@ def build_track(track_id: str = "le-mans", step_m: float = 10.0) -> TrackProfile
         sector_bounds_m=(b1, b2),
         pit_speed_limit_kph=float(spec["pit_speed_limit_kph"]),
         braking_zones=zones,
+        x=x,
+        y=y,
+        labels=labels,
+        pit_lane=pit_lane,
+        geometry_source=source,
     )

@@ -98,3 +98,21 @@ def test_every_scenario_runs(scenario_id):
     frame = sim.frame_at(t)
     assert frame["status"] in ("running", "pit")
     assert sim.race_state(t)["focus"]["car"] == sc.focus_car
+
+
+def test_gaps_always_valid_over_real_race(baseline):
+    for t in range(600, int(baseline.duration) + 600, 1800):
+        for s in baseline.race_state(t)["standings"]:
+            for k in ("gap_to_leader", "gap_to_class_leader", "interval"):
+                g = s[k]
+                assert g is None or g.get("seconds", 0) >= 0 and g.get("laps", 1) >= 1, (t, s)
+
+
+def test_track_positions_and_lap_history_on_real_race(baseline):
+    t = 7 * 3600
+    rs = baseline.race_state(t)
+    placed = [s for s in rs["standings"] if s["track_distance_m"] is not None]
+    assert len(placed) > 50
+    assert all(0 <= s["track_distance_m"] <= baseline.track.length_m for s in placed)
+    laps = baseline.laps(3 * 3600)
+    assert 45 <= len(laps) <= 52 and laps[-1]["t_end"] <= 3 * 3600

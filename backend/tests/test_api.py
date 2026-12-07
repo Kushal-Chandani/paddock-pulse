@@ -134,3 +134,23 @@ def test_dataset_missing_gives_409(client, monkeypatch, tmp_path):
     app.state.settings = get_settings()
     r = client.post("/api/session", json={"scenario_id": "mini-clean"})
     assert r.status_code == 409 and "app.data.fetch" in r.json()["detail"]
+
+
+def test_phase2_endpoints(client):
+    start(client, "mini-cooling")
+    tr = client.get("/api/session/track").json()
+    assert tr["centerline"] and tr["labels"] and "OpenStreetMap" in tr["attribution"]
+
+    laps = client.get("/api/session/laps", params={"t": 3000}).json()
+    assert laps and all(lap["t_end"] <= 3000 for lap in laps)
+    assert "coolant_temp_c" in laps[0]["channels"]
+
+    lt = client.get("/api/session/laptimes", params={"t": 3000, "class": "HYPERCAR"}).json()
+    assert set(lt["cars"]) == {"6", "7"}
+
+    w = client.get("/api/session/weather", params={"t": 4000, "step_s": 120}).json()
+    assert len(w["t"]) > 5
+    assert client.get("/api/session/weather", params={"step_s": 1}).status_code == 422
+
+    race = client.get("/api/session/race", params={"t": 1500}).json()
+    assert all("track_distance_m" in s for s in race["standings"])

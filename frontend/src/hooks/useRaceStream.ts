@@ -1,14 +1,24 @@
 "use client";
 
-import { useEffect, useReducer } from "react";
+import { useEffect, useReducer, useRef } from "react";
 import { wsUrl } from "@/lib/api";
 import { initialStreamState, streamReducer } from "@/lib/stream";
 import type { StreamMessage } from "@/lib/types";
 
-/** Subscribes to the backend's /ws/stream and reconnects automatically. */
-export function useRaceStream(opts: { hz?: number; truth?: boolean } = {}) {
-  const { hz = 10, truth = false } = opts;
+/**
+ * Subscribes to the backend's /ws/stream and reconnects automatically.
+ * `onMessage` (optional) is called for every message, e.g. to feed chart buffers.
+ */
+export function useRaceStream(
+  opts: { hz?: number; truth?: boolean; onMessage?: (msg: StreamMessage) => void } = {},
+) {
+  const { hz = 10, truth = false, onMessage } = opts;
   const [state, dispatch] = useReducer(streamReducer, initialStreamState);
+  const handler = useRef(onMessage);
+
+  useEffect(() => {
+    handler.current = onMessage;
+  }, [onMessage]);
 
   useEffect(() => {
     let ws: WebSocket | null = null;
@@ -19,11 +29,14 @@ export function useRaceStream(opts: { hz?: number; truth?: boolean } = {}) {
       ws = new WebSocket(wsUrl("/ws/stream", { hz, truth }));
       ws.onopen = () => dispatch({ kind: "connected" });
       ws.onmessage = (ev) => {
+        let msg: StreamMessage;
         try {
-          dispatch({ kind: "message", msg: JSON.parse(ev.data) as StreamMessage });
+          msg = JSON.parse(ev.data) as StreamMessage;
         } catch {
-          /* ignore malformed */
+          return; // ignore malformed
         }
+        dispatch({ kind: "message", msg });
+        handler.current?.(msg);
       };
       ws.onclose = () => {
         dispatch({ kind: "disconnected" });

@@ -87,3 +87,15 @@ def test_events(tl):
     assert first in tl.events_between(first.t - 0.001, first.t)
     only6 = tl.events_between(0, tl.duration + 1, car="6")
     assert all(e.car in (None, "6") for e in only6)
+
+
+def test_retired_cars_have_no_time_gaps(tl):
+    st = tl.standings(tl.duration)
+    gt = next(s for s in st if s["car"] == "91")
+    assert gt["status"] == "retired"
+    assert gt["gap_to_leader"] is None and gt["interval"] is None
+    assert gt["gap_to_class_leader"] is None
+    for s in st:
+        for k in ("gap_to_leader", "gap_to_class_leader", "interval"):
+            g = s[k]
+            assert g is None or g.get("laps", 1) >= 1 and g.get("seconds", 0) >= 0

@@ -201,6 +201,33 @@ def telemetry(
     return {"columns": cols, "rows": df[cols].values.tolist()}
 
 
+@app.get("/api/session/track")
+def track() -> dict:
+    """Circuit layout (real OSM geometry), named corners, sectors, pit lane."""
+    return _session().sim.track_info()
+
+
+@app.get("/api/session/laps")
+def laps(t: float | None = None) -> list[dict]:
+    """Focus car: completed laps with sectors, stint/tyre info and per-lap sensor summary."""
+    s = _session()
+    return s.sim.laps(_t(s, t))
+
+
+@app.get("/api/session/laptimes")
+def laptimes(t: float | None = None, cls: str | None = Query(default=None, alias="class")) -> dict:
+    """Lap times of all cars (or one class) completed by time t."""
+    s = _session()
+    return s.sim.lap_times(_t(s, t), cls)
+
+
+@app.get("/api/session/weather")
+def weather_hist(t: float | None = None, step_s: float = Query(default=300.0, ge=10)) -> dict:
+    """Real trackside weather history up to time t."""
+    s = _session()
+    return s.sim.weather_history(_t(s, t), step_s)
+
+
 @app.get("/api/session/truth")
 def truth(t: float | None = None) -> dict:
     """Hidden fault ground truth - for debugging and model evaluation, not for the UI."""

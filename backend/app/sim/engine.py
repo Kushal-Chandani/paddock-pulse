@@ -11,6 +11,7 @@ import pandas as pd
 from app.data.alkamel import load_laps, load_results, load_weather, race_start_utc
 from app.data.catalog import Dataset, get_dataset
 from app.sim.car_model import CarModel
+from app.sim.history import LapHistory, lap_times, track_info, weather_history
 from app.sim.jsonable import jsonable
 from app.sim.scenario import Scenario
 from app.sim.timeline import FLAG_NAMES, RaceTimeline
@@ -89,6 +90,7 @@ class RaceSimulator:
         )
         self.focus = scenario.focus_car
         self.focus_class = self.timeline.cars[self.focus].cls
+        self.lap_history = LapHistory(self)
 
     # ---------------------------------------------------------------- info
     @property
@@ -136,6 +138,18 @@ class RaceSimulator:
 
     def race_state(self, t: float, cls: str | None = None) -> dict:
         standings = self.timeline.standings(t, cls=cls, frozen=self._frozen())
+        ref = self.track.ref_lap_time
+        for s in standings:
+            if s["car"] == self.focus:
+                f = self.car.frame_at(t)
+                s["track_distance_m"] = f["lap_distance_m"]
+                s["in_pit"] = f["in_pit"]
+            elif s["status"] == "running" and not s["in_pit"]:
+                s["track_distance_m"] = round(
+                    self.track.dist_at_ref_time(s["track_progress"] * ref), 1
+                )
+            else:
+                s["track_distance_m"] = None if s["status"] != "running" else 0.0
         focus = next((s for s in standings if s["car"] == self.focus), None)
         flag = self.timeline.flag_at(t)
         return jsonable(
@@ -202,6 +216,19 @@ class RaceSimulator:
             )
         out.sort(key=lambda e: e["t"])
         return jsonable(out)
+
+    # ------------------------------------------------------------- history
+    def laps(self, t: float) -> list[dict]:
+        return jsonable(self.lap_history.laps_until(t))
+
+    def lap_times(self, t: float, cls: str | None = None) -> dict:
+        return jsonable(lap_times(self, t, cls))
+
+    def weather_history(self, t: float, step_s: float = 300.0) -> dict:
+        return jsonable(weather_history(self, t, step_s))
+
+    def track_info(self) -> dict:
+        return jsonable(track_info(self))
 
     def truth_at(self, t: float) -> list[dict]:
         """Hidden ground truth of injected faults (for evaluation / debug only)."""

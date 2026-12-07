@@ -27,6 +27,7 @@ STANDINGS_FIELDS = (
     "driver",
     "stint_laps",
     "lap_progress",
+    "track_distance_m",
 )
 
 _ids = itertools.count(1)
